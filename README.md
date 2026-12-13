@@ -10,6 +10,7 @@
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white)
 ![Written in Rust](https://img.shields.io/badge/written%20in-Rust-b7410e?logo=rust&logoColor=white)
 ![MCP server](https://img.shields.io/badge/MCP-server-1b1416)
+[![PyPI](https://img.shields.io/pypi/v/pytest-oxide?color=c72b76)](https://pypi.org/project/pytest-oxide/)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-f5c761)
 
 **[Install](#install)** · **[Quick start](#quick-start)** · **[For agents](#for-coding-agents)** ·
@@ -102,12 +103,8 @@ single native binary, `pyox`; it needs Python and pytest in the environment you 
 like pytest itself.
 
 > [!NOTE]
-> pytest-oxide is not on PyPI or crates.io yet. Until the first release, install it from
-> GitHub (this builds the binary, so it needs a [Rust toolchain](https://rustup.rs)):
->
-> ```bash
-> pip install git+https://github.com/MikaStiebitz/pytest-oxide
-> ```
+> pytest-oxide is on PyPI; the crates.io release follows. Until then, `cargo install
+> --git https://github.com/MikaStiebitz/pytest-oxide` builds it from source.
 
 pyox picks the interpreter in this order: `--python`, `$PYOX_PYTHON`, the active
 virtualenv, a `.venv` or `venv` next to your project, then `python3`.
