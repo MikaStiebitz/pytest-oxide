@@ -33,6 +33,8 @@ pub struct Module {
     /// `collect_ignore` / `collect_ignore_glob` literals, for conftest.py.
     pub collect_ignore: Vec<String>,
     pub collect_ignore_glob: Vec<String>,
+    /// The module may add tests while pytest imports it, e.g. pytest-bdd's `scenarios()`.
+    pub dynamic: bool,
 }
 
 pub struct Patterns<'a> {
@@ -90,8 +92,28 @@ pub fn module(src: &str, patterns: Option<&Patterns>) -> Module {
         }
         walker.walk_module(&defs);
         out.items = walker.items;
+        out.dynamic = generates_tests(root, bytes, patterns);
     }
     out
+}
+
+/// Top-level calls, or test names bound to a call result, can create tests we can't see.
+fn generates_tests(root: Node, src: &[u8], patterns: &Patterns) -> bool {
+    let mut cursor = root.walk();
+    root.named_children(&mut cursor).filter(|n| n.kind() == "expression_statement").any(|stmt| {
+        let Some(expr) = stmt.named_child(0) else { return false };
+        match expr.kind() {
+            "call" => true,
+            "assignment" => {
+                let left = expr.child_by_field_name("left");
+                let right = expr.child_by_field_name("right");
+                matches!((left, right), (Some(l), Some(r)) if l.kind() == "identifier"
+                    && r.kind() == "call"
+                    && matches_name(&text(l, src), patterns.functions))
+            }
+            _ => false,
+        }
+    })
 }
 
 #[derive(Clone)]
@@ -165,8 +187,8 @@ fn gather<'t>(block: Node<'t>, src: &[u8], out: &mut Vec<Def<'t>>) {
                 }
             }
             // Definitions under if/try/with at the top level still land in the namespace.
-            "if_statement" | "try_statement" | "with_statement" | "else_clause" | "elif_clause"
-            | "except_clause" | "finally_clause" | "block" => gather(node, src, out),
+            "if_statement" | "try_statement" | "with_statement" | "else_clause" | "elif_clause" | "except_clause"
+            | "finally_clause" | "block" => gather(node, src, out),
             _ => {}
         }
     }
@@ -381,10 +403,7 @@ class TestThing:
 class Helper:
     def test_ignored(self): pass
 "#;
-        assert_eq!(
-            names(src),
-            vec!["test_a", "test_async", "TestThing::test_one", "TestThing::TestNested::test_deep"]
-        );
+        assert_eq!(names(src), vec!["test_a", "test_async", "TestThing::test_one", "TestThing::TestNested::test_deep"]);
     }
 
     #[test]
@@ -410,6 +429,18 @@ class Helper:
     fn class_parametrize_applies_to_methods() {
         let src = "import pytest\n@pytest.mark.parametrize('x', [1, 2])\nclass TestP:\n    @pytest.mark.parametrize('y', ['a'])\n    def test_m(self, x, y): pass\n";
         assert_eq!(names(src), vec!["TestP::test_m[a-1]", "TestP::test_m[a-2]"]);
+    }
+
+    #[test]
+    fn runtime_generated_tests() {
+        let classes = vec!["Test".to_string()];
+        let functions = vec!["test".to_string()];
+        let p = Patterns { classes: &classes, functions: &functions };
+        let dynamic = |src: &str| module(src, Some(&p)).dynamic;
+        assert!(dynamic("from pytest_bdd import scenarios\nscenarios('a.feature')\n"));
+        assert!(dynamic("test_generated = make_test(1)\n"));
+        assert!(!dynamic("import pytest\npytestmark = pytest.mark.slow\nnp = pytest.importorskip('numpy')\n"));
+        assert!(!dynamic("def test_a():\n    run()\n"));
     }
 
     #[test]

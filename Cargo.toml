@@ -1,16 +1,16 @@
 [package]
-name = "pyveloce"
+name = "pytest-oxide"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "A fast, pytest-compatible test runner with static collection and affected-only runs"
+description = "A fast, pytest-compatible test runner: parallel real pytest workers, affected-only runs, coverage, and an MCP server for coding agents"
 license = "MIT"
 readme = "README.md"
-keywords = ["pytest", "python", "testing", "test-runner", "cli"]
+keywords = ["pytest", "python", "testing", "test-runner", "mcp"]
 categories = ["command-line-utilities", "development-tools::testing"]
 
 [[bin]]
-name = "veloce"
+name = "pyox"
 path = "src/main.rs"
 
 [dependencies]

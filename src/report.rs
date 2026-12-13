@@ -58,6 +58,8 @@ pub struct Reporter {
     started: Instant,
     last_draw: Option<Instant>,
     drawn: bool,
+    /// Prints nothing, for reruns whose results are merged into the first run.
+    quiet: bool,
 }
 
 impl Reporter {
@@ -75,19 +77,26 @@ impl Reporter {
             started: Instant::now(),
             last_draw: None,
             drawn: false,
+            quiet: false,
         }
+    }
+
+    pub fn quiet() -> Reporter {
+        let mut r = Reporter::new(Format::Json, false, 0, None);
+        r.quiet = true;
+        r
     }
 
     pub fn header(&mut self, tests: usize, files: usize, workers: usize, note: Option<&str>) {
         self.total = tests;
         self.started = Instant::now();
-        if self.format != Format::Pretty {
+        if self.format != Format::Pretty || self.quiet {
             return;
         }
         let s = self.style;
         let mut line = format!(
             "{} {} {} {} in {}",
-            s.bold("veloce"),
+            s.bold("pyox"),
             s.dim(&format!("v{}", env!("CARGO_PKG_VERSION"))),
             s.dim("·"),
             plural(tests, "test"),
@@ -103,6 +112,9 @@ impl Reporter {
     }
 
     pub fn note(&mut self, msg: &str) {
+        if self.quiet {
+            return;
+        }
         match self.format {
             Format::Pretty => {
                 self.clear();
@@ -123,6 +135,9 @@ impl Reporter {
         let bad = matches!(main.map(|o| o.cat.as_str()), Some("failed" | "error"));
         if bad {
             self.failed += 1;
+        }
+        if self.quiet {
+            return;
         }
 
         match self.format {
@@ -151,7 +166,7 @@ impl Reporter {
     }
 
     pub fn collect_error(&mut self, nodeid: &str) {
-        if self.format == Format::Pretty {
+        if self.format == Format::Pretty && !self.quiet {
             self.clear();
             println!("{} {}", self.badge("error"), nodeid);
         }
@@ -172,7 +187,7 @@ impl Reporter {
     }
 
     fn draw(&mut self, force: bool) {
-        if !self.live {
+        if !self.live || self.quiet {
             return;
         }
         let now = Instant::now();
@@ -181,7 +196,8 @@ impl Reporter {
         }
         self.last_draw = Some(now);
         let s = self.style;
-        let failed = if self.failed > 0 { format!("  {}", s.red(&format!("{} failed", self.failed))) } else { String::new() };
+        let failed =
+            if self.failed > 0 { format!("  {}", s.red(&format!("{} failed", self.failed))) } else { String::new() };
         let line = format!(
             "{} {}/{}{}  {}",
             s.dim("▸"),
@@ -204,6 +220,9 @@ impl Reporter {
 
     pub fn finish(&mut self, summary: &Summary) {
         self.clear();
+        if self.quiet {
+            return;
+        }
         match self.format {
             Format::Pretty => self.finish_pretty(summary),
             Format::Llm => self.finish_llm(summary),
@@ -217,6 +236,12 @@ impl Reporter {
                         "counts": counts,
                         "collection_errors": summary.collect_errors.iter().map(|(id, text)| json!({"nodeid": id, "longrepr": text})).collect::<Vec<_>>(),
                         "warnings": summary.warnings.len(),
+                        "flaky": summary.flaky.iter().map(|(id, _)| id).collect::<Vec<_>>(),
+                        "coverage": summary.coverage.as_ref().map(|c| json!({
+                            "total": round(c.total),
+                            "fail_under": c.fail_under,
+                            "written": c.written,
+                        })),
                         "duration": round(summary.elapsed.as_secs_f64()),
                         "workers": summary.workers,
                         "exit_code": summary.exit_code(),
@@ -271,6 +296,24 @@ impl Reporter {
             }
         }
 
+        if !summary.flaky.is_empty() {
+            println!("\n{}", s.yellow(&rule("flaky: failed, then passed on a rerun", '=', width)));
+            for (nodeid, round) in &summary.flaky {
+                println!("{} {nodeid} {}", s.yellow("FLAKY "), s.dim(&format!("(rerun {round})")));
+            }
+        }
+
+        if let Some(cov) = &summary.coverage {
+            println!("\n{}", s.bold(&rule("coverage", '-', width)));
+            if !cov.text.is_empty() {
+                println!("{}", cov.text.trim_end());
+            }
+            for line in &cov.written {
+                println!("{line}");
+            }
+            println!("{}", coverage_verdict(cov, s));
+        }
+
         if summary.is_failure() {
             println!("\n{}", s.bold("short test summary"));
             for (nodeid, _) in &summary.collect_errors {
@@ -279,7 +322,12 @@ impl Reporter {
             for p in &summary.problems {
                 let label = if p.outcome.cat == "error" { "ERROR " } else { "FAILED" };
                 let msg = p.outcome.msg.as_deref().map(|m| format!(" - {m}")).unwrap_or_default();
-                println!("{} {}{}", s.red(label), p.nodeid, s.dim(&truncate(&msg, width.saturating_sub(p.nodeid.len() + 8))));
+                println!(
+                    "{} {}{}",
+                    s.red(label),
+                    p.nodeid,
+                    s.dim(&truncate(&msg, width.saturating_sub(p.nodeid.len() + 8)))
+                );
             }
         }
 
@@ -315,7 +363,27 @@ impl Reporter {
         for msg in &summary.internal {
             println!("INTERNAL ERROR\n{}\n", clip(msg));
         }
+        for (nodeid, round) in &summary.flaky {
+            println!("FLAKY {nodeid} (failed, then passed on rerun {round})");
+        }
+        if let Some(cov) = &summary.coverage {
+            // The full table only when someone asked for it; the total is usually enough.
+            if !cov.text.is_empty() {
+                println!("{}", cov.text.trim_end());
+            }
+            println!("{}", coverage_verdict(cov, Style { on: false }));
+        }
         println!("{}", summary.status_line());
+    }
+}
+
+fn coverage_verdict(cov: &crate::coverage::Report, s: Style) -> String {
+    match cov.fail_under {
+        Some(min) if cov.below_minimum() => {
+            s.red(&format!("FAIL required coverage of {min}% not reached, total coverage {}", cov.total_text()))
+        }
+        Some(min) => s.green(&format!("required coverage of {min}% reached, total coverage {}", cov.total_text())),
+        None => format!("total coverage {}", cov.total_text()),
     }
 }
 

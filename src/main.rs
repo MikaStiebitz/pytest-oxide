@@ -3,9 +3,11 @@ mod cache;
 mod cli;
 mod collect;
 mod config;
+mod coverage;
 mod discover;
 mod junit;
 mod keyword;
+mod mcp;
 mod params;
 mod python;
 mod report;
@@ -13,6 +15,7 @@ mod run;
 mod schedule;
 mod summary;
 mod text;
+mod verify;
 mod watch;
 mod worker;
 
@@ -21,7 +24,7 @@ use std::fs;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
@@ -40,11 +43,17 @@ fn main() -> ExitCode {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
-    let cli = Cli::parse();
+    let mut args: Vec<String> = env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("mcp") => return mcp::serve(),
+        Some("verify") => args[1] = "--verify".into(),
+        _ => {}
+    }
+    let cli = Cli::parse_from(with_defaults(args));
     match real_main(cli) {
         Ok(code) => ExitCode::from(code as u8),
         Err(e) => {
-            eprintln!("veloce: {e:#}");
+            eprintln!("pyox: {e:#}");
             // pytest's "usage error"
             ExitCode::from(4)
         }
@@ -58,12 +67,12 @@ struct Ctx {
     opts: run::Options,
     format: Format,
     color: bool,
+    cov: coverage::Options,
 }
 
 fn real_main(cli: Cli) -> Result<i32> {
     let invocation = env::current_dir().context("no current directory")?;
-    let path_args: Vec<PathBuf> =
-        cli.paths.iter().map(|p| PathBuf::from(p.split("::").next().unwrap_or(p))).collect();
+    let path_args: Vec<PathBuf> = cli.paths.iter().map(|p| PathBuf::from(p.split("::").next().unwrap_or(p))).collect();
     let cfg = Config::load(&invocation, &path_args, cli.rootdir.as_deref());
 
     let format = cli.format.unwrap_or_else(default_format);
@@ -76,7 +85,12 @@ fn real_main(cli: Cli) -> Result<i32> {
         "auto" => None,
         n => Some(n.parse::<usize>().with_context(|| format!("invalid worker count: {n}"))?.max(1)),
     };
-    let (pytest_args, env) = pytest_args(&cli, &cfg, format);
+    let (pytest_args, env, cov) = pytest_args(&cli, &cfg, format);
+    let timeout = match cli.timeout {
+        Some(t) if t > 0.0 && t.is_finite() => Some(Duration::from_secs_f64(t)),
+        Some(t) => bail!("invalid --timeout: {t}"),
+        None => None,
+    };
     let opts = run::Options {
         python: python::find(cli.python.as_deref(), &cfg.rootdir, &invocation),
         cwd: invocation.clone(),
@@ -86,9 +100,11 @@ fn real_main(cli: Cli) -> Result<i32> {
         color,
         maxfail: if cli.exitfirst { Some(1) } else { cli.maxfail },
         live_output: cli.no_capture,
+        timeout,
+        coverage: cov.active().then(|| cov.worker_spec(&cfg.rootdir)),
     };
 
-    let ctx = Ctx { cli, cfg, invocation, opts, format, color };
+    let ctx = Ctx { cli, cfg, invocation, opts, format, color, cov };
     if ctx.cli.watch {
         return watch_loop(&ctx);
     }
@@ -117,11 +133,27 @@ fn session(ctx: &Ctx, cache: &mut Cache, changed: Option<Vec<PathBuf>>) -> Resul
     if ctx.cli.collect_only {
         return Ok(print_collection(&files, ctx.format, started));
     }
+    if ctx.cli.verify {
+        return verify::verify(&files, &ctx.cli.paths, &ctx.opts, cache, ctx.format);
+    }
 
+    if ctx.cov.active() {
+        coverage::Options::prepare(&ctx.cfg.rootdir)?;
+    }
     let mut reporter = Reporter::new(ctx.format, ctx.color, ctx.cli.verbose, ctx.cli.durations);
     let mut summary = run::run(&files, &ctx.opts, cache, &mut reporter, note.as_deref());
     if deselected > 0 {
         *summary.counts.entry("deselected".into()).or_default() += deselected;
+    }
+    rerun_failures(ctx, &files, cache, &mut reporter, &mut summary);
+    if ctx.cov.active() {
+        match ctx.cov.finish(&ctx.opts.python, &ctx.invocation, &ctx.cfg.rootdir, summary.is_failure()) {
+            Ok((report, warnings)) => {
+                summary.warnings.extend(warnings.lines().filter(|l| !l.trim().is_empty()).map(String::from));
+                summary.coverage = Some(report);
+            }
+            Err(e) => summary.warnings.push(format!("coverage: {e:#}")),
+        }
     }
     reporter.finish(&summary);
     cache.save();
@@ -129,6 +161,49 @@ fn session(ctx: &Ctx, cache: &mut Cache, changed: Option<Vec<PathBuf>>) -> Resul
         junit::write(&absolute(&ctx.invocation, path), &summary).context("writing junit xml")?;
     }
     Ok(summary.exit_code())
+}
+
+/// `--reruns`: runs failed tests again in fresh workers; a pass makes them flaky.
+fn rerun_failures(
+    ctx: &Ctx,
+    files: &[TestFile],
+    cache: &mut Cache,
+    reporter: &mut Reporter,
+    summary: &mut summary::Summary,
+) {
+    for round in 1..=ctx.cli.reruns {
+        let failed = summary.failed_ids();
+        if failed.is_empty() {
+            return;
+        }
+        reporter.note(&format!(
+            "rerunning {} (round {round} of {})",
+            text::plural(failed.len(), "failed test"),
+            ctx.cli.reruns
+        ));
+        let retry = only(files.to_vec(), &failed);
+        let again = run::run(&retry, &ctx.opts, cache, &mut Reporter::quiet(), None);
+        for report in again.reports {
+            if !matches!(report::main_outcome(&report.outcomes).map(|o| o.cat.as_str()), Some("failed" | "error")) {
+                summary.mark_flaky(report, round);
+            }
+        }
+    }
+}
+
+/// Narrows files down to the given node ids. A bare file id keeps the whole file.
+fn only(mut files: Vec<TestFile>, ids: &[String]) -> Vec<TestFile> {
+    files.retain_mut(|f| {
+        let mine: Vec<&String> = ids.iter().filter(|id| run::file_of(id) == f.rel).collect();
+        if mine.is_empty() {
+            return false;
+        }
+        if !mine.iter().any(|id| **id == f.rel) {
+            f.selectors = Some(mine.iter().filter_map(|id| id.split_once("::").map(|(_, s)| s.to_string())).collect());
+        }
+        true
+    });
+    files
 }
 
 struct Selection {
@@ -147,18 +222,9 @@ fn select(ctx: &Ctx, mut files: Vec<TestFile>, cache: &Cache, changed: Option<Ve
         if cache.lastfailed.is_empty() {
             notes.push("no previous failures, running everything".to_string());
         } else {
-            files.retain_mut(|f| {
-                let failed: Vec<&String> = cache.lastfailed.iter().filter(|id| run::file_of(id) == f.rel).collect();
-                if failed.is_empty() {
-                    return false;
-                }
-                // A collection error is recorded as the bare file: rerun all of it.
-                if !failed.iter().any(|id| **id == f.rel) {
-                    let sels = failed.iter().filter_map(|id| id.split_once("::").map(|(_, s)| s.to_string())).collect();
-                    f.selectors = Some(sels);
-                }
-                true
-            });
+            // A collection error is recorded as the bare file, which reruns all of it.
+            let ids: Vec<String> = cache.lastfailed.iter().cloned().collect();
+            files = only(files, &ids);
             notes.push(format!("rerunning {} from last run", text::plural(cache.lastfailed.len(), "failure")));
         }
     }
@@ -209,7 +275,8 @@ fn prefilter(files: &mut Vec<TestFile>, kw: &Keyword, rootdir: &Path) -> usize {
             kw.eval(&names, &source) != Truth::No
         });
     }
-    files.retain(|f| !f.items.is_empty());
+    // pytest applies the real filter to tests we couldn't see.
+    files.retain(|f| !f.items.is_empty() || f.dynamic);
     before - files.iter().map(|f| f.items.len()).sum::<usize>()
 }
 
@@ -237,6 +304,13 @@ fn print_collection(files: &[TestFile], format: Format, started: Instant) -> i32
         if inexact > 0 {
             line.push_str(&format!(" ({inexact} with runtime-computed ids)"));
         }
+        let dynamic: Vec<&str> = files.iter().filter(|f| f.dynamic).map(|f| f.rel.as_str()).collect();
+        if !dynamic.is_empty() {
+            line.push_str(&format!(
+                "\nmay add more tests when pytest imports them (e.g. pytest-bdd scenarios): {}",
+                dynamic.join(", ")
+            ));
+        }
         println!("{line}");
     }
     if count == 0 { 5 } else { 0 }
@@ -251,11 +325,38 @@ fn watch_loop(ctx: &Ctx) -> Result<i32> {
             print!("\x1b[2J\x1b[H");
         }
         if let Err(e) = session(ctx, &mut cache, Some(changed)) {
-            eprintln!("veloce: {e:#}");
+            eprintln!("pyox: {e:#}");
         }
         println!("\nwatching for changes…");
     })?;
     bail!("file watcher stopped")
+}
+
+/// Puts `[tool.pyox] addopts` and `PYOX_ADDOPTS` in front of the command line's own
+/// arguments; anything after their `--` goes to pytest.
+fn with_defaults(args: Vec<String>) -> Vec<String> {
+    let mut defaults = env::current_dir().map(|d| config::pyox_addopts(&d)).unwrap_or_default();
+    if let Ok(extra) = env::var("PYOX_ADDOPTS") {
+        defaults.extend(text::shlex_split(&extra));
+    }
+    if defaults.is_empty() {
+        return args;
+    }
+    let split = |v: &[String]| match v.iter().position(|a| a == "--") {
+        Some(i) => (v[..i].to_vec(), v[i + 1..].to_vec()),
+        None => (v.to_vec(), Vec::new()),
+    };
+    let (own, own_pytest) = split(&defaults);
+    let (cli, cli_pytest) = split(&args[1..]);
+    let mut out = vec![args[0].clone()];
+    out.extend(own);
+    out.extend(cli);
+    if !own_pytest.is_empty() || !cli_pytest.is_empty() {
+        out.push("--".into());
+        out.extend(own_pytest);
+        out.extend(cli_pytest);
+    }
+    out
 }
 
 fn default_format() -> Format {
@@ -263,12 +364,16 @@ fn default_format() -> Format {
     if env::var_os("CLAUDECODE").is_some() { Format::Llm } else { Format::Pretty }
 }
 
-/// Arguments every worker's pytest gets, plus extra environment.
-fn pytest_args(cli: &Cli, cfg: &Config, format: Format) -> (Vec<String>, Vec<(String, String)>) {
+/// Arguments every worker's pytest gets, extra environment, and the coverage settings
+/// taken out of them.
+fn pytest_args(cli: &Cli, cfg: &Config, format: Format) -> (Vec<String>, Vec<(String, String)>, coverage::Options) {
     let mut args = vec!["--rootdir".to_string(), cfg.rootdir.to_string_lossy().into_owned()];
+    let mut cov = coverage::Options::default();
 
-    // xdist flags in addopts would turn every worker into its own xdist controller.
-    let addopts = strip_xdist(&cfg.addopts);
+    // xdist flags would turn every worker into its own xdist controller, and pytest-cov
+    // would measure each worker on its own. We do both ourselves. Same order as pytest:
+    // ini addopts, PYTEST_ADDOPTS, then the command line.
+    let addopts = cov.extract(&strip_xdist(&cfg.addopts));
     if addopts.len() != cfg.addopts.len() {
         args.push("-o".into());
         args.push(format!("addopts={}", addopts.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")));
@@ -276,7 +381,7 @@ fn pytest_args(cli: &Cli, cfg: &Config, format: Format) -> (Vec<String>, Vec<(St
     let mut env = Vec::new();
     if let Ok(extra) = env::var("PYTEST_ADDOPTS") {
         let parts = text::shlex_split(&extra);
-        let kept = strip_xdist(&parts);
+        let kept = cov.extract(&strip_xdist(&parts));
         if kept.len() != parts.len() {
             env.push(("PYTEST_ADDOPTS".to_string(), kept.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")));
         }
@@ -307,8 +412,9 @@ fn pytest_args(cli: &Cli, cfg: &Config, format: Format) -> (Vec<String>, Vec<(St
         (None, Format::Llm) => args.push("--tb=short".into()),
         _ => {}
     }
-    args.extend(cli.pytest_args.iter().cloned());
-    (args, env)
+    cov.extract(&cli.cov_args());
+    args.extend(cov.extract(&cli.pytest_args));
+    (args, env, cov)
 }
 
 fn strip_xdist(args: &[String]) -> Vec<String> {

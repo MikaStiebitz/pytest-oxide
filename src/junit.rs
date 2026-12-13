@@ -20,10 +20,10 @@ pub fn write(path: &Path, summary: &Summary) -> std::io::Result<()> {
     let errors = count(&["error"]) + summary.collect_errors.len();
     let skipped = count(&["skipped", "xfailed"]);
 
-    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<testsuites name=\"veloce\">\n");
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<testsuites name=\"pyox\">\n");
     let _ = writeln!(
         xml,
-        "  <testsuite name=\"veloce\" tests=\"{tests}\" failures=\"{failures}\" errors=\"{errors}\" skipped=\"{skipped}\" time=\"{:.3}\">",
+        "  <testsuite name=\"pyox\" tests=\"{tests}\" failures=\"{failures}\" errors=\"{errors}\" skipped=\"{skipped}\" time=\"{:.3}\">",
         summary.elapsed.as_secs_f64()
     );
 
@@ -36,7 +36,13 @@ pub fn write(path: &Path, summary: &Summary) -> std::io::Result<()> {
 
     for r in &summary.reports {
         let (classname, name) = split_nodeid(&r.nodeid);
-        let _ = writeln!(xml, "    <testcase classname=\"{}\" name=\"{}\" time=\"{:.3}\">", esc(&classname), esc(&name), r.dur);
+        let _ = writeln!(
+            xml,
+            "    <testcase classname=\"{}\" name=\"{}\" time=\"{:.3}\">",
+            esc(&classname),
+            esc(&name),
+            r.dur
+        );
         if let Some(o) = main_outcome(&r.outcomes) {
             let msg = esc(o.msg.as_deref().or(o.reason.as_deref()).unwrap_or(""));
             let body = esc(o.longrepr.as_deref().unwrap_or(""));
@@ -98,7 +104,10 @@ mod tests {
 
     #[test]
     fn classnames_like_pytest() {
-        assert_eq!(split_nodeid("tests/test_a.py::TestX::test_y[1]"), ("tests.test_a.TestX".into(), "test_y[1]".into()));
+        assert_eq!(
+            split_nodeid("tests/test_a.py::TestX::test_y[1]"),
+            ("tests.test_a.TestX".into(), "test_y[1]".into())
+        );
         assert_eq!(split_nodeid("test_b.py::test_z"), ("test_b".into(), "test_z".into()));
     }
 

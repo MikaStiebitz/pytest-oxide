@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+DJANGO_SETTINGS_MODULE = "settings"
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+bdd_features_base_dir = "tests/features"

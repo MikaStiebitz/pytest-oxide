@@ -68,6 +68,7 @@ pub struct Spec<'a> {
     pub env: &'a [(String, String)],
     /// Forward worker stderr live instead of buffering it (`-s`).
     pub live_output: bool,
+    pub coverage: Option<&'a serde_json::Value>,
 }
 
 #[derive(Clone)]
@@ -86,7 +87,7 @@ impl Worker {
             .env("PYTEST_XDIST_WORKER", &worker_name)
             .env("PYTEST_XDIST_WORKER_COUNT", spec.count.to_string())
             .env("PYTEST_XDIST_TESTRUNUID", spec.run_uid)
-            .env("VELOCE_WORKER", &worker_name)
+            .env("PYOX_WORKER", &worker_name)
             .envs(spec.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -96,6 +97,7 @@ impl Worker {
         let request = serde_json::json!({
             "args": spec.args,
             "color": spec.color,
+            "coverage": spec.coverage,
             "worker": {
                 "workerid": worker_name,
                 "workercount": spec.count,
@@ -116,10 +118,10 @@ impl Worker {
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
-                if let Ok(event) = serde_json::from_str::<Event>(&line) {
-                    if tx.send(Msg::Event(id, event)).is_err() {
-                        break;
-                    }
+                if let Ok(event) = serde_json::from_str::<Event>(&line)
+                    && tx.send(Msg::Event(id, event)).is_err()
+                {
+                    break;
                 }
             }
             let stderr = err_thread.join().unwrap_or_default();
@@ -138,6 +140,30 @@ impl Worker {
 
     pub fn kill(&self) {
         let _ = self.child.lock().unwrap().kill();
+    }
+
+    /// Asks the worker to save its coverage data and exit.
+    pub fn terminate(&self) {
+        #[cfg(unix)]
+        {
+            let pid = self.child.lock().unwrap().id();
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
+        }
+        #[cfg(not(unix))]
+        self.kill();
+    }
+
+    /// Asks the worker to print every thread's stack to stderr (see harness.py).
+    pub fn dump_stacks(&self) {
+        #[cfg(unix)]
+        {
+            let pid = self.child.lock().unwrap().id();
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGUSR1);
+            }
+        }
     }
 }
 

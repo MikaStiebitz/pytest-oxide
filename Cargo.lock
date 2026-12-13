@@ -391,7 +391,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pyveloce"
+name = "pytest-oxide"
 version = "0.1.0"
 dependencies = [
  "anyhow",

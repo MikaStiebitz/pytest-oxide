@@ -3,7 +3,7 @@ requires = ["maturin>=1.7,<2"]
 build-backend = "maturin"
 
 [project]
-name = "pyveloce"
+name = "pytest-oxide"
 description = "A fast, pytest-compatible test runner written in Rust"
 readme = "README.md"
 requires-python = ">=3.9"

@@ -11,7 +11,10 @@ use tree_sitter::Node;
 /// Ids produced by a single parametrize call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Params {
-    Ids { ids: Vec<String>, exact: bool },
+    Ids {
+        ids: Vec<String>,
+        exact: bool,
+    },
     /// argvalues is not a literal, so the set is only known at runtime.
     Dynamic,
 }
@@ -171,11 +174,9 @@ fn make_unique(mut ids: Vec<String>) -> Vec<String> {
 
 fn parse_argnames(node: Node, src: &[u8]) -> Option<Vec<String>> {
     let names: Vec<String> = match node.kind() {
-        "string" => string_value(node, src)?
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
+        "string" => {
+            string_value(node, src)?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+        }
         "list" | "tuple" => elements(node).into_iter().map(|n| string_value(n, src)).collect::<Option<_>>()?,
         _ => return None,
     };
@@ -250,8 +251,14 @@ fn value_id(node: Node, src: &[u8]) -> (Option<String>, bool) {
         },
         "lambda" => (Some("<lambda>".into()), true),
         // Containers never have a usable id.
-        "list" | "tuple" | "dictionary" | "set" | "list_comprehension" | "dictionary_comprehension"
-        | "set_comprehension" | "generator_expression" => (None, true),
+        "list"
+        | "tuple"
+        | "dictionary"
+        | "set"
+        | "list_comprehension"
+        | "dictionary_comprehension"
+        | "set_comprehension"
+        | "generator_expression" => (None, true),
         // Might be a class or function (id = __name__), or anything else.
         "identifier" => (Some(text(node, src)), false),
         _ => (None, false),

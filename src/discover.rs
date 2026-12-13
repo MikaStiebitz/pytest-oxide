@@ -10,12 +10,14 @@ use crate::collect::{self, Item, Patterns};
 use crate::config::{Config, absolute};
 use crate::text::fnmatch;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TestFile {
     pub path: PathBuf,
     /// Path relative to the rootdir with `/` separators, the first part of a node id.
     pub rel: String,
     pub items: Vec<Item>,
+    /// pytest may find more tests here than `items` (see `collect::Module::dynamic`).
+    pub dynamic: bool,
     /// Explicit `file.py::Class::test` selections from the command line.
     pub selectors: Option<Vec<String>>,
 }
@@ -24,9 +26,9 @@ impl TestFile {
     pub fn selected_items(&self) -> impl Iterator<Item = &Item> {
         self.items.iter().filter(|i| match &self.selectors {
             None => true,
-            Some(sels) => sels.iter().any(|s| {
-                i.name == *s || i.name.starts_with(&format!("{s}::")) || i.name.starts_with(&format!("{s}["))
-            }),
+            Some(sels) => sels
+                .iter()
+                .any(|s| i.name == *s || i.name.starts_with(&format!("{s}::")) || i.name.starts_with(&format!("{s}["))),
         })
     }
 }
@@ -88,8 +90,14 @@ pub fn discover(cfg: &Config, invocation: &Path, args: &[String], ignore: &[Path
         .into_par_iter()
         .map(|(path, selectors)| {
             let src = fs::read_to_string(&path).unwrap_or_default();
-            let items = collect::module(&src, Some(&patterns)).items;
-            TestFile { rel: rel_path(&cfg.rootdir, &path), path, items, selectors }
+            let module = collect::module(&src, Some(&patterns));
+            TestFile {
+                rel: rel_path(&cfg.rootdir, &path),
+                path,
+                items: module.items,
+                dynamic: module.dynamic,
+                selectors,
+            }
         })
         .collect()
 }
@@ -111,7 +119,7 @@ impl Walk<'_> {
             let path = entry.path();
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if self.ignore.iter().any(|i| *i == path) || ignored.contains(&path) {
+            if self.ignore.contains(&path) || ignored.contains(&path) {
                 continue;
             }
             if ignored_globs.iter().any(|g| fnmatch(g, &path.to_string_lossy())) {
@@ -145,11 +153,7 @@ fn fnmatch_ex(pattern: &str, path: &Path, name: &str) -> bool {
         return fnmatch(pattern, name);
     }
     let full = path.to_string_lossy();
-    if Path::new(pattern).is_absolute() {
-        fnmatch(pattern, &full)
-    } else {
-        fnmatch(&format!("*/{pattern}"), &full)
-    }
+    if Path::new(pattern).is_absolute() { fnmatch(pattern, &full) } else { fnmatch(&format!("*/{pattern}"), &full) }
 }
 
 fn conftest_ignores(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
@@ -160,7 +164,8 @@ fn conftest_ignores(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     }
     let m = collect::module(&src, None);
     let paths = m.collect_ignore.iter().map(|p| absolute(dir, Path::new(p))).collect();
-    let globs = m.collect_ignore_glob.iter().map(|g| absolute(dir, Path::new(g)).to_string_lossy().into_owned()).collect();
+    let globs =
+        m.collect_ignore_glob.iter().map(|g| absolute(dir, Path::new(g)).to_string_lossy().into_owned()).collect();
     (paths, globs)
 }
 
@@ -189,9 +194,11 @@ fn expand_glob(root: &Path, pattern: &str) -> Vec<PathBuf> {
                 if let Ok(read) = fs::read_dir(base) {
                     let mut names: Vec<_> = read.flatten().map(|e| e.path()).collect();
                     names.sort();
-                    next.extend(names.into_iter().filter(|p| {
-                        p.file_name().map(|n| fnmatch(&part, &n.to_string_lossy())).unwrap_or(false)
-                    }));
+                    next.extend(
+                        names
+                            .into_iter()
+                            .filter(|p| p.file_name().map(|n| fnmatch(&part, &n.to_string_lossy())).unwrap_or(false)),
+                    );
                 }
             } else {
                 next.push(base.join(part.as_ref()));

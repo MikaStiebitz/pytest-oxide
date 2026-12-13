@@ -2,4 +2,6 @@
 /.venv
 __pycache__/
 .pytest_cache/
-.veloce_cache/
+.pyox_cache/
+.flaky-ran
+test.sqlite3

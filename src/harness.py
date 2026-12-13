@@ -1,7 +1,9 @@
-# Worker side of veloce: runs a real pytest session and streams results as JSON lines.
+# Worker side of pyox: runs a real pytest session and streams results as JSON lines.
+import faulthandler
 import io
 import json
 import os
+import signal
 import sys
 import time
 
@@ -12,6 +14,11 @@ if sys.path and sys.path[0] in ("", os.getcwd()):
 # Results go to a private copy of stdout; everything else printed lands on stderr.
 _out = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
 os.dup2(2, 1)
+
+# On --timeout pyox asks for a stack dump before killing us. pytest captures fd 2 during
+# tests, so dump to a copy of the real stderr.
+if hasattr(signal, "SIGUSR1"):
+    faulthandler.register(signal.SIGUSR1, file=os.fdopen(os.dup(2), "w"), all_threads=True)
 
 
 def send(**msg):
@@ -120,10 +127,45 @@ def main():
     Reporter.pytest_configure = pytest.hookimpl(tryfirst=True)(Reporter.pytest_configure)
     Reporter.pytest_make_collect_report = pytest.hookimpl(hookwrapper=True)(Reporter.pytest_make_collect_report)
 
+    cov = start_coverage(request.get("coverage"))
+    if cov is False:
+        return 3
     send(ev="hello", python=sys.version.split()[0], pytest=pytest.__version__)
-    code = pytest.main(request["args"], plugins=[Reporter(request)])
+    try:
+        code = pytest.main(request["args"], plugins=[Reporter(request)])
+    finally:
+        if cov:
+            cov.stop()
+            cov.save()
     send(ev="done", exit=int(code))
     return 0
+
+
+def start_coverage(spec):
+    if not spec:
+        return None
+    try:
+        import coverage
+    except ImportError:
+        send(ev="fatal", text=f"--cov needs coverage installed for {sys.executable} (pip install coverage)")
+        return False
+    cov = coverage.Coverage(
+        data_file=spec["data_file"],
+        data_suffix=True,
+        source=spec["source"] or None,
+        branch=spec["branch"] or None,
+        config_file=spec["config"],
+    )
+    cov.start()
+
+    # pyox stops timed-out workers with SIGTERM: keep what was measured so far.
+    def save_and_exit(signum, frame):
+        cov.stop()
+        cov.save()
+        os._exit(1)
+
+    signal.signal(signal.SIGTERM, save_and_exit)
+    return cov
 
 
 if __name__ == "__main__":

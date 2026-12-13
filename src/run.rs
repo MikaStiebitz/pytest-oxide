@@ -14,6 +14,9 @@ use crate::worker::{Event, Msg, Outcome, Spec, TestReport, Worker};
 
 /// A worker that keeps crashing is given up on after this many restarts.
 const MAX_RESTARTS: usize = 3;
+/// A timed-out worker gets this long to print its stacks, and as long again to save
+/// its coverage data, before it is killed.
+const GRACE: Duration = Duration::from_millis(300);
 
 pub struct Options {
     pub python: PathBuf,
@@ -24,6 +27,9 @@ pub struct Options {
     pub color: bool,
     pub maxfail: Option<usize>,
     pub live_output: bool,
+    pub timeout: Option<Duration>,
+    /// Sent to every worker when coverage is on.
+    pub coverage: Option<serde_json::Value>,
 }
 
 struct Slot {
@@ -32,6 +38,9 @@ struct Slot {
     /// Node ids reported by this worker, used to resume after a crash.
     finished: Vec<String>,
     current: Option<String>,
+    since: Instant,
+    /// Set once the current test ran past --timeout: when we asked it for its stacks.
+    timed_out_at: Option<Instant>,
     exit: Option<i32>,
     restarts: usize,
     collected: Option<usize>,
@@ -40,7 +49,13 @@ struct Slot {
     own_deselects: usize,
 }
 
-pub fn run(files: &[TestFile], opts: &Options, cache: &mut Cache, reporter: &mut Reporter, note: Option<&str>) -> Summary {
+pub fn run(
+    files: &[TestFile],
+    opts: &Options,
+    cache: &mut Cache,
+    reporter: &mut Reporter,
+    note: Option<&str>,
+) -> Summary {
     let start = Instant::now();
     let mut summary = Summary::default();
 
@@ -67,6 +82,8 @@ pub fn run(files: &[TestFile], opts: &Options, cache: &mut Cache, reporter: &mut
             worker: None,
             finished: Vec::new(),
             current: None,
+            since: start,
+            timed_out_at: None,
             exit: None,
             restarts: 0,
             collected: None,
@@ -89,6 +106,7 @@ pub fn run(files: &[TestFile], opts: &Options, cache: &mut Cache, reporter: &mut
             color: opts.color,
             env: &opts.env,
             live_output: opts.live_output,
+            coverage: opts.coverage.as_ref(),
         };
         Worker::spawn(spec, tx.clone())
     };
@@ -112,6 +130,9 @@ pub fn run(files: &[TestFile], opts: &Options, cache: &mut Cache, reporter: &mut
     let mut stopping = false;
 
     while alive > 0 {
+        if let Some(limit) = opts.timeout {
+            check_timeouts(&mut slots, limit);
+        }
         let msg = match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(msg) => msg,
             Err(RecvTimeoutError::Timeout) => {
@@ -145,11 +166,15 @@ pub fn run(files: &[TestFile], opts: &Options, cache: &mut Cache, reporter: &mut
                     Event::Module { nodeid, dur } => {
                         *module_time.entry(nodeid).or_default() += dur;
                     }
-                    Event::Start { nodeid } => slot.current = Some(nodeid),
+                    Event::Start { nodeid } => {
+                        slot.current = Some(nodeid);
+                        slot.since = Instant::now();
+                    }
                     Event::Test(report) => {
                         slot.current = None;
                         slot.finished.push(report.nodeid.clone());
-                        let bad = matches!(main_outcome(&report.outcomes).map(|o| o.cat.as_str()), Some("failed" | "error"));
+                        let bad =
+                            matches!(main_outcome(&report.outcomes).map(|o| o.cat.as_str()), Some("failed" | "error"));
                         reporter.test(&report);
                         summary.add(report);
                         if bad {
@@ -173,17 +198,30 @@ pub fn run(files: &[TestFile], opts: &Options, cache: &mut Cache, reporter: &mut
                 slot.worker = None;
                 match slot.exit {
                     Some(code @ (3 | 4)) => {
-                        summary.internal.push(format!("pytest exited with code {code} in worker gw{id}:\n{}", tail(&stderr, 30)));
+                        summary
+                            .internal
+                            .push(format!("pytest exited with code {code} in worker gw{id}:\n{}", tail(&stderr, 30)));
                     }
                     Some(_) => {}
                     None if stopping => {}
                     None => {
-                        if let Some(nodeid) = crashed(slot, &stderr, &mut summary) {
+                        let timed_out = slot.timed_out_at.take().is_some();
+                        let limit = opts.timeout.unwrap_or_default();
+                        if let Some(nodeid) =
+                            crashed(slot, &stderr, timed_out.then_some(limit), &opts.cwd, &mut summary)
+                        {
                             reporter.test(summary.reports.last().unwrap());
-                            reporter.note(&format!("worker gw{id} crashed while running {nodeid}"));
+                            if timed_out {
+                                reporter.note(&format!("{nodeid} timed out after {}", secs(limit)));
+                            } else {
+                                reporter.note(&format!("worker gw{id} crashed while running {nodeid}"));
+                            }
                         }
-                        if slot.restarts < MAX_RESTARTS && let Some(extra) = resume(slot) {
-                            slot.restarts += 1;
+                        // A timeout always makes progress, so only real crashes count.
+                        if (timed_out || slot.restarts < MAX_RESTARTS)
+                            && let Some(extra) = resume(slot)
+                        {
+                            slot.restarts += usize::from(!timed_out);
                             slot.own_deselects = slot.finished.len();
                             if let Ok(w) = spawn(id, &slot.jobs, &extra, &tx) {
                                 slot.worker = Some(w);
@@ -203,23 +241,83 @@ pub fn run(files: &[TestFile], opts: &Options, cache: &mut Cache, reporter: &mut
     summary
 }
 
+/// Asks workers stuck on one test for longer than `limit` for their stacks, then kills them.
+fn check_timeouts(slots: &mut [Slot], limit: Duration) {
+    let now = Instant::now();
+    for slot in slots.iter_mut() {
+        let Some(worker) = &slot.worker else { continue };
+        match slot.timed_out_at {
+            Some(at) if now - at >= GRACE * 2 => worker.kill(),
+            Some(at) if now - at >= GRACE => worker.terminate(),
+            Some(_) => {}
+            None if slot.current.is_some() && now - slot.since > limit => {
+                worker.dump_stacks();
+                slot.timed_out_at = Some(now);
+            }
+            None => {}
+        }
+    }
+}
+
 /// Records the test that was running when a worker died as failed.
-fn crashed(slot: &mut Slot, stderr: &str, summary: &mut Summary) -> Option<String> {
+fn crashed(
+    slot: &mut Slot,
+    stderr: &str,
+    timeout: Option<Duration>,
+    cwd: &std::path::Path,
+    summary: &mut Summary,
+) -> Option<String> {
     let nodeid = slot.current.take()?;
     slot.finished.push(nodeid.clone());
+    let (msg, longrepr) = match timeout {
+        Some(limit) => (
+            format!("Timeout: ran longer than {}", secs(limit)),
+            format!("Timeout: the test ran longer than {} and was stopped.\n\n{}", secs(limit), stacks(stderr, cwd)),
+        ),
+        None => {
+            ("worker crashed".to_string(), format!("worker crashed while running this test\n\n{}", tail(stderr, 30)))
+        }
+    };
     summary.add(TestReport {
         nodeid: nodeid.clone(),
-        dur: 0.0,
+        dur: slot.since.elapsed().as_secs_f64(),
         outcomes: vec![Outcome {
             when: "call".into(),
             cat: "failed".into(),
-            longrepr: Some(format!("worker crashed while running this test\n\n{}", tail(stderr, 30))),
-            msg: Some("worker crashed".into()),
+            longrepr: Some(longrepr),
+            msg: Some(msg),
             sections: Vec::new(),
             reason: None,
         }],
     });
     Some(nodeid)
+}
+
+/// The thread dump faulthandler printed, innermost frame last like a traceback and
+/// without the frames of pytest itself.
+fn stacks(stderr: &str, cwd: &std::path::Path) -> String {
+    let prefix = format!("File \"{}/", cwd.display());
+    let stderr = &stderr.replace(&prefix, "File \"");
+    let Some(start) = stderr.find("Thread 0x").or_else(|| stderr.find("Current thread 0x")) else {
+        return tail(stderr, 30);
+    };
+    let mut out = Vec::new();
+    for block in stderr[start..].split("\n\n").filter(|b| !b.trim().is_empty()) {
+        let mut lines: Vec<&str> = block.lines().collect();
+        let Some((head, frames)) = lines.split_first_mut() else { continue };
+        frames.reverse();
+        let internal = |f: &&str| ["/_pytest/", "/pluggy/", "File \"<string>\""].iter().any(|p| f.contains(p));
+        let own = frames.iter().rposition(internal).map_or(0, |i| i + 1);
+        let frames = if own < frames.len() { &frames[own..] } else { &frames[..] };
+        let head = head.replace("most recent call first", "most recent call last");
+        out.push(format!("{head}\n{}", frames.join("\n")));
+    }
+    out.join("\n\n")
+}
+
+fn secs(d: Duration) -> String {
+    let s = d.as_secs_f64();
+    if s.fract() == 0.0 { format!("{s:.0}s") } else { format!("{s}s") }
 }
 
 /// `--deselect` args for everything that already ran, or None when nothing is left.

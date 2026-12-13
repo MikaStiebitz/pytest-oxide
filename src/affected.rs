@@ -121,7 +121,9 @@ impl Graph {
         let changed_set: HashSet<&Path> = changed.iter().map(PathBuf::as_path).collect();
         let tests = tests
             .iter()
-            .filter(|t| everything || reached_paths.contains(t.path.as_path()) || changed_set.contains(t.path.as_path()))
+            .filter(|t| {
+                everything || reached_paths.contains(t.path.as_path()) || changed_set.contains(t.path.as_path())
+            })
             .map(|t| t.path.clone())
             .collect();
         Selection { tests, changed: changed.len(), everything }

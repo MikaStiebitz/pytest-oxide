@@ -7,15 +7,8 @@ use std::path::{Path, PathBuf};
 use crate::text::shlex_split;
 
 /// Config file names in pytest's precedence order.
-const CONFIG_NAMES: &[&str] = &[
-    "pytest.toml",
-    ".pytest.toml",
-    "pytest.ini",
-    ".pytest.ini",
-    "pyproject.toml",
-    "tox.ini",
-    "setup.cfg",
-];
+const CONFIG_NAMES: &[&str] =
+    &["pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"];
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -69,16 +62,10 @@ impl Config {
         };
 
         let get = |key: &str, default: &[&str]| -> Vec<String> {
-            section
-                .get(key)
-                .map(Value::args)
-                .unwrap_or_else(|| default.iter().map(|s| s.to_string()).collect())
+            section.get(key).map(Value::args).unwrap_or_else(|| default.iter().map(|s| s.to_string()).collect())
         };
 
-        let pythonpath = get("pythonpath", &[])
-            .into_iter()
-            .map(|p| absolute(&rootdir, Path::new(&p)))
-            .collect();
+        let pythonpath = get("pythonpath", &[]).into_iter().map(|p| absolute(&rootdir, Path::new(&p))).collect();
 
         Config {
             testpaths: get("testpaths", &[]),
@@ -95,6 +82,21 @@ impl Config {
             rootdir,
         }
     }
+}
+
+/// `[tool.pyox] addopts` from the closest pyproject.toml that has a `[tool.pyox]` table.
+pub fn pyox_addopts(start: &Path) -> Vec<String> {
+    for dir in start.ancestors() {
+        let Ok(text) = fs::read_to_string(dir.join("pyproject.toml")) else { continue };
+        let Ok(doc) = toml::from_str::<toml::Table>(&text) else { continue };
+        let Some(table) = doc.get("tool").and_then(|t| t.get("pyox")) else { continue };
+        return match table.get("addopts") {
+            Some(toml::Value::String(s)) => shlex_split(s),
+            Some(toml::Value::Array(items)) => items.iter().map(toml_scalar).collect(),
+            _ => Vec::new(),
+        };
+    }
+    Vec::new()
 }
 
 pub fn absolute(base: &Path, p: &Path) -> PathBuf {
@@ -270,6 +272,16 @@ mod tests {
         let path = dir.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, body).unwrap();
+    }
+
+    #[test]
+    fn pyox_addopts_from_closest_pyproject() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), "pyproject.toml", "[tool.pyox]\naddopts = [\"--timeout\", \"30\"]\n");
+        write(tmp.path(), "pkg/pyproject.toml", "[project]\nname = \"x\"\n");
+        write(tmp.path(), "other/pyproject.toml", "[tool.pyox]\naddopts = \"-n 2 --reruns 1\"\n");
+        assert_eq!(pyox_addopts(&tmp.path().join("pkg")), vec!["--timeout", "30"]);
+        assert_eq!(pyox_addopts(&tmp.path().join("other")), vec!["-n", "2", "--reruns", "1"]);
     }
 
     #[test]

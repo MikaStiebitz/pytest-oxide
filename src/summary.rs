@@ -3,11 +3,13 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::coverage;
 use crate::text::{plural, thousands};
 use crate::worker::{Outcome, TestReport};
 
 /// pytest's order in the final summary line.
-const KNOWN: &[&str] = &["failed", "passed", "skipped", "deselected", "xfailed", "xpassed", "warnings", "error"];
+const KNOWN: &[&str] =
+    &["failed", "passed", "skipped", "deselected", "xfailed", "xpassed", "flaky", "warnings", "error"];
 
 #[derive(Debug, Clone)]
 pub struct Problem {
@@ -28,6 +30,9 @@ pub struct Summary {
     pub elapsed: Duration,
     pub workers: usize,
     pub versions: Option<(String, String)>,
+    /// Tests that failed and then passed on a rerun, with the rerun that passed.
+    pub flaky: Vec<(String, usize)>,
+    pub coverage: Option<coverage::Report>,
 }
 
 impl Summary {
@@ -41,6 +46,33 @@ impl Summary {
             }
         }
         self.reports.push(report);
+    }
+
+    /// Node ids of tests that failed or errored.
+    pub fn failed_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for p in &self.problems {
+            if !ids.contains(&p.nodeid) {
+                ids.push(p.nodeid.clone());
+            }
+        }
+        ids
+    }
+
+    /// Takes a rerun that passed in place of the original failure.
+    pub fn mark_flaky(&mut self, report: TestReport, round: usize) {
+        if let Some(i) = self.reports.iter().position(|r| r.nodeid == report.nodeid) {
+            let old = self.reports.remove(i);
+            for o in &old.outcomes {
+                if let Some(n) = self.counts.get_mut(&o.cat) {
+                    *n = n.saturating_sub(1);
+                }
+            }
+        }
+        self.problems.retain(|p| p.nodeid != report.nodeid);
+        self.flaky.push((report.nodeid.clone(), round));
+        *self.counts.entry("flaky".into()).or_default() += 1;
+        self.add(report);
     }
 
     pub fn count(&self, key: &str) -> usize {
@@ -58,7 +90,7 @@ impl Summary {
         } else if !self.collect_errors.is_empty() {
             // pytest reports collection errors as an interrupted session.
             2
-        } else if self.is_failure() {
+        } else if self.is_failure() || self.coverage.as_ref().is_some_and(coverage::Report::below_minimum) {
             1
         } else if self.reports.is_empty() {
             5

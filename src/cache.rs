@@ -1,4 +1,4 @@
-//! `.veloce_cache/`: per-file durations for scheduling and the last failures for `--lf`.
+//! `.pyox_cache/`: per-file durations for scheduling and the last failures for `--lf`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,7 +19,7 @@ pub struct Cache {
 
 impl Cache {
     pub fn load(rootdir: &Path) -> Cache {
-        let dir = rootdir.join(".veloce_cache");
+        let dir = rootdir.join(".pyox_cache");
         let mut cache: Cache = fs::read_to_string(dir.join("v1.json"))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -32,7 +32,7 @@ impl Cache {
         if fs::create_dir_all(&self.dir).is_err() {
             return;
         }
-        let _ = fs::write(self.dir.join(".gitignore"), "# created by veloce\n*\n");
+        let _ = fs::write(self.dir.join(".gitignore"), "# created by pyox\n*\n");
         if let Ok(json) = serde_json::to_string_pretty(self) {
             let _ = fs::write(self.dir.join("v1.json"), json);
         }
