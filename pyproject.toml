@@ -1,0 +1,23 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pyveloce"
+description = "A fast, pytest-compatible test runner written in Rust"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+keywords = ["pytest", "testing", "test-runner", "rust", "parallel", "agents"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Framework :: Pytest",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Software Development :: Testing",
+]
+
+[tool.maturin]
+bindings = "bin"

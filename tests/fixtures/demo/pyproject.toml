@@ -1,0 +1,8 @@
+[project]
+name = "shop"
+version = "0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["slow: slow tests"]
