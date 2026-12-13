@@ -8,9 +8,6 @@ order: 2
 pyox is a single native binary. It needs Python with pytest installed in the environment
 it tests, like pytest itself.
 
-> pytest-oxide is on PyPI; the crates.io release follows. Until then, build it from
-> source with `cargo install --git https://github.com/MikaStiebitz/pytest-oxide`.
-
 ## As a tool
 
 ```bash
