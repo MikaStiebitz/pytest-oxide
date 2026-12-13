@@ -1,0 +1,30 @@
+---
+interface Props {
+  title?: string;
+  /** Text the copy button puts on the clipboard; no button without it. */
+  copy?: string;
+  html: string;
+  class?: string;
+  label?: string;
+}
+
+const { title = "zsh", copy, html, class: className, label } = Astro.props;
+---
+
+<figure class:list={["term", className]} aria-label={label}>
+  <figcaption class="term-bar">{title}</figcaption>
+  <pre class="term-body" set:html={html} />
+  {copy && <button class="copy" type="button" data-copy={copy}>Copy</button>}
+</figure>
+
+<style>
+  figure {
+    margin: 0;
+  }
+  pre {
+    white-space: pre-wrap;
+  }
+  .copy {
+    top: 0.4rem;
+  }
+</style>

@@ -1,0 +1,153 @@
+---
+import { install } from "../site";
+---
+
+<div class="install" data-install>
+  <div class="tabs" role="tablist" aria-label="Install with">
+    {
+      install.map((option, i) => (
+        <button
+          role="tab"
+          type="button"
+          id={`install-tab-${option.label}`}
+          aria-controls={`install-panel-${option.label}`}
+          aria-selected={i === 0 ? "true" : "false"}
+          tabindex={i === 0 ? 0 : -1}
+        >
+          {option.label}
+        </button>
+      ))
+    }
+  </div>
+  {
+    install.map((option, i) => (
+      <div
+        class="panel"
+        role="tabpanel"
+        id={`install-panel-${option.label}`}
+        aria-labelledby={`install-tab-${option.label}`}
+        hidden={i !== 0}
+      >
+        <code>
+          <span class="prompt" aria-hidden="true">$ </span>
+          {option.command}
+        </code>
+        <button class="copy" type="button" data-copy={option.command}>
+          Copy
+        </button>
+      </div>
+    ))
+  }
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-install]")) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+    const select = (tab: HTMLButtonElement) => {
+      for (const t of tabs) {
+        const on = t === tab;
+        t.setAttribute("aria-selected", String(on));
+        t.tabIndex = on ? 0 : -1;
+        root.querySelector<HTMLElement>(`#${t.getAttribute("aria-controls")}`)!.hidden = !on;
+      }
+    };
+    root.addEventListener("click", (e) => {
+      const tab = (e.target as Element).closest<HTMLButtonElement>("[role=tab]");
+      if (tab) select(tab);
+    });
+    root.addEventListener("keydown", (e) => {
+      const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
+      if (i < 0 || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      select(next);
+      next.focus();
+    });
+  }
+</script>
+
+<style>
+  .install {
+    max-width: 30rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--white);
+  }
+
+  .tabs {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-2) 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  [role="tab"] {
+    min-height: 2.25rem;
+    padding: 0 var(--space-4);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--ink-2);
+    font: 500 var(--step--1) var(--sans);
+    cursor: pointer;
+  }
+
+  [role="tab"][aria-selected="true"] {
+    color: var(--ink);
+    border-bottom-color: var(--rose);
+  }
+
+  .panel {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 3.5rem;
+    padding: var(--space-3) 6rem var(--space-3) var(--space-4);
+  }
+
+  .panel[hidden] {
+    display: none;
+  }
+
+  code {
+    font-size: 0.9375rem;
+    white-space: nowrap;
+    overflow-x: auto;
+  }
+
+  .prompt {
+    color: var(--rose);
+    user-select: none;
+  }
+
+  .copy {
+    top: 50%;
+    right: var(--space-3);
+    transform: translateY(-50%);
+    background: var(--tint);
+    border-color: var(--line);
+    color: var(--ink);
+  }
+
+  .copy:hover {
+    border-color: var(--ink-3);
+  }
+
+  .copy[data-state="copied"] {
+    color: oklch(0.45 0.14 150);
+  }
+
+  @media (max-width: 30rem) {
+    .panel {
+      padding-right: 5.25rem;
+    }
+    code {
+      font-size: 0.8125rem;
+    }
+    .prompt {
+      display: none;
+    }
+    .copy {
+      min-width: 3.75rem;
+    }
+  }
+</style>

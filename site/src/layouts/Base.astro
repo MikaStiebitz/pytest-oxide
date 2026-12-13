@@ -1,0 +1,153 @@
+---
+import "@fontsource-variable/schibsted-grotesk";
+import "@fontsource/fragment-mono";
+import "../styles/global.css";
+import { repo } from "../site";
+
+interface Props {
+  title: string;
+  description: string;
+  current?: "home" | "docs";
+}
+
+const { title, description, current } = Astro.props;
+const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#ffffff" />
+    {canonical && <link rel="canonical" href={canonical} />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap header-row">
+        <a class="wordmark" href="/" aria-label="pytest-oxide home">
+          <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="currentColor"></rect>
+            <path d="M9 11l6 5-6 5" fill="none" stroke="#fc77ac" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M17 21h7" stroke="#ffffff" stroke-width="3" stroke-linecap="round"></path>
+          </svg>
+          <span>pytest-oxide</span>
+        </a>
+        <nav aria-label="Main">
+          <a href="/docs" aria-current={current === "docs" ? "page" : undefined}>Docs</a>
+          <a class="hide-small" href="/docs/agents">Agents</a>
+          <a class="hide-small" href="/#benchmarks">Benchmarks</a>
+          {repo && <a href={repo}>GitHub</a>}
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-row">
+        <p>pytest-oxide · MIT licensed · not affiliated with the pytest project</p>
+        <nav aria-label="Footer">
+          <a href="/docs">Docs</a>
+          <a href="/docs/cli">CLI reference</a>
+          {repo && <a href={repo}>GitHub</a>}
+        </nav>
+      </div>
+    </footer>
+
+    <script>
+      // One handler for every copy button on the page.
+      document.addEventListener("click", async (event) => {
+        const button = (event.target as Element).closest<HTMLButtonElement>("button.copy");
+        if (!button) return;
+        const text = button.dataset.copy ?? button.parentElement?.querySelector("pre")?.innerText ?? "";
+        try {
+          await navigator.clipboard.writeText(text.trim());
+          button.dataset.state = "copied";
+          button.textContent = "Copied";
+        } catch {
+          button.textContent = "Press ⌘C";
+        }
+        setTimeout(() => {
+          delete button.dataset.state;
+          button.textContent = "Copy";
+        }, 1600);
+      });
+    </script>
+  </body>
+</html>
+
+<style>
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+    background: var(--white);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 3.75rem;
+    gap: var(--space-5);
+  }
+
+  .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--ink);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    text-decoration: none;
+  }
+
+  nav {
+    display: flex;
+    gap: var(--space-5);
+    font-size: var(--step--1);
+    font-weight: 500;
+  }
+
+  nav a {
+    color: var(--ink-2);
+    text-decoration: none;
+    padding-block: var(--space-2);
+  }
+
+  nav a:hover,
+  nav a[aria-current="page"] {
+    color: var(--ink);
+  }
+
+  .site-footer {
+    border-top: 1px solid var(--line);
+    padding-block: var(--space-6);
+    color: var(--ink-2);
+    font-size: var(--step--1);
+  }
+
+  .footer-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  @media (max-width: 40rem) {
+    .hide-small {
+      display: none;
+    }
+  }
+</style>

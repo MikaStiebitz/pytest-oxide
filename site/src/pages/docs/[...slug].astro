@@ -1,0 +1,404 @@
+---
+import { getCollection, render } from "astro:content";
+import Base from "../../layouts/Base.astro";
+
+export async function getStaticPaths() {
+  const docs = await getCollection("docs");
+  return docs.map((entry) => ({
+    params: { slug: entry.id === "index" ? undefined : entry.id },
+    props: { entry },
+  }));
+}
+
+const groups = ["Start", "Guides", "Reference"] as const;
+const docs = (await getCollection("docs")).sort(
+  (a, b) => groups.indexOf(a.data.group) - groups.indexOf(b.data.group) || a.data.order - b.data.order,
+);
+const href = (id: string) => (id === "index" ? "/docs" : `/docs/${id}`);
+
+const { entry } = Astro.props;
+const { Content, headings } = await render(entry);
+const toc = headings.filter((h) => h.depth === 2);
+const index = docs.findIndex((d) => d.id === entry.id);
+const prev = docs[index - 1];
+const next = docs[index + 1];
+---
+
+<Base title={`${entry.data.title} · pytest-oxide`} description={entry.data.description} current="docs">
+  <div class="wrap docs">
+    <nav class="sidebar" aria-label="Documentation">
+      <details open>
+        <summary>Documentation</summary>
+        {
+          groups.map((group) => (
+            <div class="group">
+              <h2>{group}</h2>
+              <ul>
+                {docs
+                  .filter((d) => d.data.group === group)
+                  .map((d) => (
+                    <li>
+                      <a href={href(d.id)} aria-current={d.id === entry.id ? "page" : undefined}>
+                        {d.data.title}
+                      </a>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ))
+        }
+      </details>
+    </nav>
+
+    <article class="prose">
+      <p class="crumb">{entry.data.group}</p>
+      <h1>{entry.data.title}</h1>
+      <p class="description">{entry.data.description}</p>
+      <Content />
+
+      <nav class="pager" aria-label="Previous and next page">
+        {
+          prev ? (
+            <a href={href(prev.id)} rel="prev">
+              <span>Previous</span>
+              {prev.data.title}
+            </a>
+          ) : (
+            <span />
+          )
+        }
+        {
+          next && (
+            <a href={href(next.id)} rel="next" class="next">
+              <span>Next</span>
+              {next.data.title}
+            </a>
+          )
+        }
+      </nav>
+    </article>
+
+    {
+      toc.length > 1 && (
+        <aside class="toc" aria-label="On this page">
+          <h2>On this page</h2>
+          <ul>
+            {toc.map((h) => (
+              <li>
+                <a href={`#${h.slug}`}>{h.text}</a>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )
+    }
+  </div>
+</Base>
+
+<script>
+  // A copy button on every code block, and the sidebar open on wide screens.
+  for (const pre of document.querySelectorAll<HTMLPreElement>(".prose pre")) {
+    const wrap = document.createElement("div");
+    wrap.className = "code";
+    pre.replaceWith(wrap);
+    wrap.append(pre);
+    const button = document.createElement("button");
+    button.className = "copy";
+    button.type = "button";
+    button.textContent = "Copy";
+    button.dataset.copy = pre.innerText;
+    wrap.append(button);
+  }
+  const details = document.querySelector<HTMLDetailsElement>(".sidebar details");
+  const wide = matchMedia("(min-width: 60rem)");
+  const sync = () => details && (details.open = wide.matches);
+  sync();
+  wide.addEventListener("change", sync);
+</script>
+
+<style>
+  .docs {
+    display: grid;
+    grid-template-columns: 13.5rem minmax(0, 1fr) 12rem;
+    gap: var(--space-7);
+    align-items: start;
+    padding-block: var(--space-7) var(--space-9);
+  }
+
+  .sidebar,
+  .toc {
+    position: sticky;
+    top: 5.25rem;
+    max-height: calc(100dvh - 6rem);
+    overflow-y: auto;
+    font-size: var(--step--1);
+  }
+
+  summary {
+    display: none;
+  }
+
+  .group + .group {
+    margin-top: var(--space-5);
+  }
+
+  .sidebar h2,
+  .toc h2 {
+    margin-bottom: var(--space-2);
+    font-size: var(--step--1);
+    font-weight: 650;
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+
+  .sidebar ul,
+  .toc ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sidebar a,
+  .toc a {
+    display: block;
+    padding: 0.3rem 0.625rem;
+    margin-inline: -0.625rem;
+    border-radius: var(--radius-sm);
+    color: var(--ink-2);
+    text-decoration: none;
+  }
+
+  .sidebar a:hover,
+  .toc a:hover {
+    color: var(--ink);
+    background: var(--tint);
+  }
+
+  .sidebar a[aria-current="page"] {
+    color: var(--ink);
+    background: var(--rose-wash);
+    font-weight: 600;
+  }
+
+  .crumb {
+    color: var(--rose);
+    font-size: var(--step--1);
+    font-weight: 600;
+    margin-bottom: var(--space-2);
+  }
+
+  .description {
+    margin-top: var(--space-3);
+    color: var(--ink-2);
+    font-size: var(--step-1);
+  }
+
+  .prose {
+    max-width: 46rem;
+    min-width: 0;
+  }
+
+  .prose h1 {
+    font-size: var(--step-3);
+  }
+
+  .prose :global(h2) {
+    margin-top: var(--space-7);
+    margin-bottom: var(--space-3);
+    font-size: var(--step-2);
+  }
+
+  .prose :global(h3) {
+    margin-top: var(--space-6);
+    margin-bottom: var(--space-2);
+    font-size: var(--step-1);
+    letter-spacing: -0.02em;
+  }
+
+  .prose :global(p),
+  .prose :global(ul),
+  .prose :global(ol),
+  .prose :global(blockquote) {
+    margin-block: var(--space-4);
+  }
+
+  .prose > :global(p:first-of-type) {
+    margin-top: var(--space-6);
+  }
+
+  .prose :global(li + li) {
+    margin-top: var(--space-2);
+  }
+
+  .prose :global(a) {
+    color: var(--rose);
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: 1px;
+  }
+
+  .prose :global(strong) {
+    font-weight: 650;
+  }
+
+  .prose :global(:not(pre) > code) {
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: var(--tint);
+    border: 1px solid var(--line);
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+  }
+
+  .prose :global(blockquote) {
+    padding: var(--space-4) var(--space-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--tint);
+    color: var(--ink-2);
+  }
+
+  .prose :global(blockquote p) {
+    margin: 0;
+  }
+
+  .prose :global(.code) {
+    position: relative;
+    margin-block: var(--space-4);
+  }
+
+  .prose :global(pre) {
+    margin: 0;
+    padding: var(--space-4) 5.5rem var(--space-4) var(--space-5);
+    border-radius: var(--radius);
+    font-size: 0.8125rem;
+    line-height: 1.7;
+    overflow-x: auto;
+  }
+
+  .prose :global(table) {
+    width: 100%;
+    margin-block: var(--space-5);
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    display: block;
+    overflow-x: auto;
+  }
+
+  .prose :global(th),
+  .prose :global(td) {
+    padding: var(--space-2) var(--space-4) var(--space-2) 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .prose :global(th) {
+    font-weight: 650;
+    border-bottom-color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .prose :global(td code) {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+
+  .pager {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin-top: var(--space-8);
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--line);
+  }
+
+  .pager a {
+    display: grid;
+    gap: var(--space-1);
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .pager a:hover {
+    color: var(--rose);
+  }
+
+  .pager span {
+    color: var(--ink-2);
+    font-size: var(--step--1);
+    font-weight: 400;
+  }
+
+  .pager .next {
+    text-align: right;
+    margin-left: auto;
+  }
+
+  @media (max-width: 75rem) {
+    .docs {
+      grid-template-columns: 13.5rem minmax(0, 1fr);
+    }
+    .toc {
+      display: none;
+    }
+  }
+
+  @media (max-width: 60rem) {
+    .docs {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+      padding-top: var(--space-5);
+    }
+
+    .sidebar {
+      position: static;
+      max-height: none;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: var(--space-3) var(--space-4);
+    }
+
+    summary {
+      display: list-item;
+      cursor: pointer;
+      font-weight: 600;
+      min-height: 2rem;
+      align-content: center;
+    }
+
+    /* Small screens: each row becomes a short block, first cell on top. */
+    .prose :global(thead) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .prose :global(tr) {
+      display: block;
+      padding-block: var(--space-3);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .prose :global(td) {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+
+    .prose :global(td:first-child) {
+      font-weight: 600;
+      margin-bottom: var(--space-1);
+    }
+
+    .prose :global(td code) {
+      white-space: normal;
+    }
+
+    details[open] summary {
+      margin-bottom: var(--space-4);
+    }
+  }
+</style>

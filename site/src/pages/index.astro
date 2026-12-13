@@ -1,0 +1,1114 @@
+---
+import Base from "../layouts/Base.astro";
+import Install from "../components/Install.astro";
+import Terminal from "../components/Terminal.astro";
+import { graph, schedule } from "../data/scenes";
+
+// Measured on the generated 1,000-file suite, see the README's benchmark section.
+const race = [
+  { label: "pytest", seconds: 20.18 },
+  { label: "pytest -n auto", seconds: 12.58 },
+  { label: "pyox", seconds: 3.94, own: true },
+];
+const raceMax = race[0].seconds;
+
+const bench = [
+  {
+    title: "Full run",
+    rows: [
+      { label: "pytest", s: 20.18 },
+      { label: "pytest -n auto", s: 12.58 },
+      { label: "pyox", s: 3.94, own: true },
+    ],
+  },
+  {
+    title: "With coverage",
+    rows: [
+      { label: "pytest --cov", s: 19.52 },
+      { label: "pytest -n auto --cov", s: 13.18 },
+      { label: "pyox --cov", s: 4.58, own: true },
+    ],
+  },
+  {
+    title: "One source module changed",
+    rows: [
+      { label: "pytest", s: 22.05 },
+      { label: "pyox", s: 4.52, own: true },
+      { label: "pyox --affected", s: 1.1, own: true },
+    ],
+  },
+  {
+    title: "Listing tests",
+    rows: [
+      { label: "pytest --collect-only", s: 5.09 },
+      { label: "pyox --collect-only", s: 0.039, own: true },
+    ],
+  },
+];
+
+const plan = schedule();
+const g = graph();
+const colX = [0, 186, 392];
+const colW = [132, 124, 176];
+const rowY = (col: number, row: number) => (col === 2 ? 4 + row * 44 : 64 + row * 132);
+const box = (id: string) => {
+  const n = g.nodes.find((n) => n.id === id)!;
+  return { x: colX[n.col], y: rowY(n.col, n.row), w: colW[n.col] };
+};
+const edgePath = (from: string, to: string) => {
+  // Drawn from the imported module to its importer: the way a change spreads.
+  const a = box(to);
+  const b = box(from);
+  const x1 = a.x + a.w;
+  const y1 = a.y + 16;
+  const x2 = b.x;
+  const y2 = b.y + 16;
+  const mid = (x1 + x2) / 2;
+  return `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`;
+};
+
+const verify = `<span class="prompt">$ </span>pyox verify
+<span class="dim">pyox verify · running the suite with plain pytest, then with pyox…</span>
+pytest     24.65s  <span class="dim">one process</span>
+pyox        4.10s  <span class="dim">18 workers ·</span> <span class="bold">6.0× faster</span>
+
+<span class="pass">✓ same outcome for all 20,843 tests (20,843 passed)</span>`;
+
+const llm = `<span class="fail">FAILED</span> tests/test_cart.py::test_wrong_total
+tests/test_cart.py:22: in test_wrong_total
+    assert total({"apple": 1}) == 4
+<span class="fail">E   AssertionError: assert 3 == 4</span>
+<span class="fail">E    +  where 3 = total({'apple': 1})</span>
+<span class="dim">[captured stdout call]</span>
+debug: computing total
+
+<span class="fail">1 failed</span>, <span class="pass">3 passed</span> in 0.25s`;
+
+const hang = `<span class="prompt">$ </span>pyox --timeout 1 tests/test_hang.py
+<span class="fail">FAILED</span> tests/test_hang.py::test_hangs
+Timeout: the test ran longer than 1s and was stopped.
+
+Current thread 0x00000001f949a240 (most recent call last):
+  File "tests/test_hang.py", line 10 in test_hangs
+  File "tests/test_hang.py", line 6 in <span class="warn">wait_forever</span>
+
+<span class="fail">1 failed</span>, <span class="pass">1 passed</span> in 1.78s`;
+
+const plugins = [
+  ["pytest-django", "Each worker gets its own test database, as with xdist."],
+  ["pytest-asyncio", "Async tests and fixtures run unchanged."],
+  ["pytest-mock", "mocker, spies and patches, per test as usual."],
+  ["pytest-bdd", "Scenarios are created at import time and run like any test."],
+  ["pytest-cov", "Same flags, handled by pyox and combined across workers."],
+  ["pytest-xdist", "worker_id, testrun_uid and PYTEST_XDIST_WORKER keep working."],
+];
+---
+
+<Base
+  title="pytest-oxide · pytest, five times faster"
+  description="pyox runs your real pytest suite on every core and only reruns what a change can reach. A drop-in runner written in Rust, built for coding agents."
+  current="home"
+>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <h1>Your pytest suite, five times faster.</h1>
+        <p class="lede">
+          <code>pyox</code> is a test runner written in Rust that runs your real pytest, with your fixtures, conftest
+          files and plugins, on every core. After a change it reruns only the tests that change can reach.
+        </p>
+        <Install />
+        <p class="status">Alpha. The first release on PyPI and crates.io is coming; until then, build from source.</p>
+        <div class="hero-links">
+          <a class="button" href="/docs/quick-start">Get started</a>
+          <a class="button quiet" href="/docs">Read the docs</a>
+        </div>
+      </div>
+
+      <figure class="term hero-term" aria-label="A pyox run in a terminal" data-hero-term>
+        <figcaption class="term-bar">~/shop · zsh</figcaption>
+        <pre class="term-body"><span class="prompt">$ </span><span data-type>pyox</span>
+<span class="dim" data-line>pyox v0.1.0 · 20,843 tests in 1,000 files · 18 workers</span>
+<span class="progress" data-line><span class="progress-fill" data-fill></span></span>
+<span data-line><span class="pass">20,843 passed</span><span class="dim"> in 4.10s</span></span></pre>
+      </figure>
+    </div>
+
+    <div class="wrap race" data-race>
+      <p class="race-title">The same 20,843 tests on one machine. Bars race at a fifth of real time.</p>
+      <ol>
+        {
+          race.map((r) => (
+            <li class:list={["mono", { own: r.own }]}>
+              <span class="race-label">{r.label}</span>
+              <span class="race-track">
+                <span
+                  class="race-bar"
+                  style={`--w: ${r.seconds / raceMax}`}
+                  data-race-bar
+                  data-seconds={r.seconds}
+                />
+              </span>
+              <span class="race-time" data-race-time>
+                {r.seconds.toFixed(1)} s
+              </span>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </section>
+
+  <section class="trust">
+    <div class="wrap split">
+      <div class="split-copy">
+        <h2>It doesn't replace pytest. It runs it.</h2>
+        <p>
+          Every test runs inside a real <code>pytest.main()</code>. Fixtures, hooks, markers and plugins behave the way
+          they always have, because pytest is still the one running them. pyox handles everything around your tests:
+          it finds them, splits the work, collects the results.
+        </p>
+        <p>
+          You don't have to take that on trust. <code>pyox verify</code> runs your suite once with plain pytest and once
+          with pyox, then compares the outcome of every single test.
+        </p>
+        <a class="arrow-link" href="/docs/verify">How verify works</a>
+      </div>
+      <div data-verify>
+        <Terminal title="~/shop · zsh" html={verify} copy="pyox verify" label="Output of pyox verify" />
+      </div>
+    </div>
+  </section>
+
+  <section class="mechanism" data-scheduler>
+    <div class="wrap mechanism-grid">
+      <div class="mechanism-copy">
+        <h2>Where the five times come from</h2>
+        <ol class="steps">
+          <li data-step>
+            <h3>Read, don't import</h3>
+            <p>Rust parses every test file without starting Python: 1,000 files in 39 ms.</p>
+          </li>
+          <li data-step>
+            <h3>Pack by measured time</h3>
+            <p>
+              Split by count, one worker runs long after the rest. pyox packs files by their last duration, longest
+              first, so all workers finish together.
+            </p>
+          </li>
+          <li data-step>
+            <h3>Run only what's yours</h3>
+            <p>Each worker is a plain pytest process that imports only its own files.</p>
+          </li>
+        </ol>
+      </div>
+
+      <div class="stage-wrap">
+        <div class="stage" style={`--lanes: ${plan.lanes}`} data-stage aria-hidden="true">
+          {
+            Array.from({ length: plan.lanes }, (_, i) => (
+              <span class="lane" style={`--lane: ${i}`}>
+                <span class="lane-name mono">worker {i + 1}</span>
+              </span>
+            ))
+          }
+          {
+            plan.blocks.map((b) => (
+              <span
+                class="block"
+                style={`--x: ${b.packed.x}; --w: ${b.weight}; --lane: ${b.packed.lane}`}
+                data-block
+                data-nx={b.naive.x}
+                data-nl={b.naive.lane}
+                data-px={b.packed.x}
+                data-pl={b.packed.lane}
+                data-end={(b.packed.x + b.weight) / plan.packedEnd}
+              />
+            ))
+          }
+          <span class="finish mono" style={`--x: ${plan.packedEnd}`} data-finish data-naive={plan.naiveEnd}>
+            <span>last worker done</span>
+          </span>
+          <span class="sweep" data-sweep></span>
+        </div>
+        <p class="stage-caption">
+          40 test files on 5 workers. Each block's width is the file's duration from the last run.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="affected" data-graph>
+    <div class="wrap split reverse">
+      <div class="split-copy">
+        <h2>Only the tests your change can reach</h2>
+        <p>
+          <code>pyox --affected</code> asks git what changed and follows your imports, conftest files included, to the
+          test files that can see the change. Everything else is skipped.
+        </p>
+        <p class="fact">
+          On the 1,000-file benchmark suite, one changed module selects 82 test files: <strong>1.1 s</strong> instead of 22 s for everything.
+        </p>
+        <a class="arrow-link" href="/docs/affected">How affected tests are found</a>
+      </div>
+
+      <figure class="graph">
+        <svg class="mono" viewBox="-2 0 572 420" role="img" aria-labelledby="graph-title">
+          <title id="graph-title">
+            Changing pricing.py affects cart.py and {g.affected} of {g.total} test files: test_pricing, test_discounts,
+            test_cart and test_checkout.
+          </title>
+          {
+            g.edges.map((e) => (
+              <path
+                d={edgePath(e.from, e.to)}
+                pathLength="1"
+                class:list={["edge", { hot: e.step !== null }]}
+                data-edge-step={e.step ?? undefined}
+              />
+            ))
+          }
+          {
+            g.nodes.map((n) => {
+              const b = box(n.id);
+              return (
+                <g
+                  class:list={[
+                    "node",
+                    { changed: n.id === g.changed, hit: n.step !== null && n.id !== g.changed, cold: n.step === null },
+                  ]}
+                  data-node-step={n.step ?? undefined}
+                >
+                  <rect x={b.x} y={b.y} width={b.w} height="32" rx="6" />
+                  <text x={b.x + 10} y={b.y + 21}>
+                    {n.label}
+                  </text>
+                </g>
+              );
+            })
+          }
+          <text class="col-label" x={colX[0]} y="412">src/</text>
+          <text class="col-label" x={colX[1]} y="412">src/</text>
+          <text class="col-label" x={colX[2]} y="412">tests/</text>
+        </svg>
+        <figcaption>
+          <span class="dot"></span> pricing.py changed → <strong>{g.affected} of {g.total}</strong> test files run
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="agents">
+    <div class="wrap">
+      <div class="agents-head">
+        <h2>Made for the agent loop</h2>
+        <p>
+          A coding agent runs your tests dozens of times per task. Each run costs time, and every line it reads costs
+          tokens. pyox keeps both small.
+        </p>
+      </div>
+
+      <div class="agents-grid">
+        <div class="agent-point">
+          <h3>An MCP server built in</h3>
+          <p>
+            <code>pyox mcp</code> gives Claude Code, Cursor or Codex two tools: run tests and list tests, with paths,
+            keywords, affected-only, timeouts and coverage as arguments.
+          </p>
+          <div class="command">
+            <code>claude mcp add pyox -- pyox mcp</code>
+            <button class="copy" type="button" data-copy="claude mcp add pyox -- pyox mcp">Copy</button>
+          </div>
+        </div>
+        <Terminal title="--format llm" html={llm} class="agent-term" label="Compact output for agents" />
+
+        <div class="agent-point">
+          <h3>Failures, and nothing else</h3>
+          <p>
+            <code>--format llm</code> prints each failure with a short traceback and its captured output, then the
+            summary line. It switches on by itself inside Claude Code.
+          </p>
+        </div>
+
+        <div class="agent-point">
+          <h3>Hung tests point at the line</h3>
+          <p>
+            With <code>--timeout</code>, a test that hangs is stopped and reported with the stack it was stuck in. The
+            rest of the suite keeps running.
+          </p>
+        </div>
+        <Terminal title="~/shop · zsh" html={hang} class="agent-term" label="A timed-out test with its stack" />
+
+        <div class="agent-point">
+          <h3>Flaky is a result, not a mystery</h3>
+          <p>
+            <code>--reruns 2</code> retries failures; a test that passes on a retry is reported as flaky, so an agent
+            doesn't chase a bug that isn't there.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="bench" id="benchmarks" data-bench>
+    <div class="wrap">
+      <div class="bench-head">
+        <h2>Measured, with the method attached</h2>
+        <p>
+          Generated suite of 1,000 test files and 20,843 tests. Apple M5 Pro with 18 cores, Python 3.15, pytest 9.2,
+          hyperfine with 5 runs. The machine was under load, so compare ratios rather than absolute times. Generated
+          tests are cheap; on a real suite the gain is smaller, and <code>pyox verify</code> shows yours.
+        </p>
+      </div>
+
+      <div class="bench-groups">
+        {
+          bench.map((group) => {
+            const max = Math.max(...group.rows.map((r) => r.s));
+            const base = group.rows[0].s;
+            return (
+              <div class="bench-group">
+                <h3>{group.title}</h3>
+                <dl>
+                  {group.rows.map((r, i) => (
+                    <div class:list={["bench-row", "mono", { own: r.own }]}>
+                      <dt>{r.label}</dt>
+                      <dd>
+                        <span class="bench-track">
+                          <span class="bench-bar" style={`--w: ${Math.max(r.s / max, 0.006)}`} data-bench-bar />
+                        </span>
+                        <span class="bench-value">
+                          {r.s < 0.1 ? `${Math.round(r.s * 1000)} ms` : `${r.s.toFixed(2)} s`}
+                          {i > 0 && <span class="factor">{(base / r.s).toFixed(1)}×</span>}
+                        </span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            );
+          })
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="plugins">
+    <div class="wrap split">
+      <div class="split-copy">
+        <h2>Works with the plugins you already use</h2>
+        <p>
+          Because pytest runs your tests, its plugins load as usual. These are covered by pyox's own test suite, running
+          on several workers at once.
+        </p>
+        <a class="arrow-link" href="/docs/compatibility">Full compatibility notes</a>
+      </div>
+      <ul class="plugin-list">
+        {
+          plugins.map(([name, note]) => (
+            <li>
+              <code>{name}</code>
+              <span>{note}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="wrap cta-grid">
+      <h2>See what it does to your suite.</h2>
+      <div class="cta-steps">
+        <Terminal
+          title="two commands"
+          html={`<span class="prompt">$ </span>uv tool install pytest-oxide\n<span class="prompt">$ </span>pyox verify`}
+          copy={"uv tool install pytest-oxide\npyox verify"}
+        />
+        <p>Nothing to configure. If pyox and pytest disagree on a single test, verify tells you which one.</p>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import "../scripts/landing";
+</script>
+
+<style>
+  section {
+    padding-block: var(--space-9);
+  }
+
+  h2 {
+    font-size: var(--step-3);
+  }
+
+  h3 {
+    font-size: var(--step-1);
+    letter-spacing: -0.02em;
+  }
+
+  p code,
+  li code,
+  .lede code {
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: var(--tint);
+    border: 1px solid var(--line);
+    font-size: 0.85em;
+  }
+
+  /* Hero */
+
+  .hero {
+    padding-block: var(--space-8) var(--space-8);
+  }
+
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    gap: var(--space-7);
+    align-items: center;
+  }
+
+  h1 {
+    font-size: var(--step-4);
+    letter-spacing: -0.035em;
+    max-width: 11ch;
+  }
+
+  .lede {
+    margin-block: var(--space-5) var(--space-6);
+    max-width: 34rem;
+    color: var(--ink-2);
+    font-size: var(--step-1);
+    line-height: 1.5;
+  }
+
+  .status {
+    margin-top: var(--space-3);
+    color: var(--ink-2);
+    font-size: var(--step--1);
+  }
+
+  .hero-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-6);
+  }
+
+  .hero-term {
+    font-size: 0.875rem;
+  }
+
+  .hero-term .term-body {
+    min-height: 9.5rem;
+    white-space: pre-wrap;
+  }
+
+  .progress {
+    display: inline-block;
+    width: min(100%, 26rem);
+    height: 0.5rem;
+    border-radius: 999px;
+    background: var(--term-line);
+    vertical-align: middle;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    display: block;
+    height: 100%;
+    background: var(--term-pass);
+    transform-origin: left;
+  }
+
+  .race {
+    margin-top: var(--space-8);
+  }
+
+  .race-title {
+    color: var(--ink-2);
+    font-size: var(--step--1);
+    margin-bottom: var(--space-4);
+  }
+
+  .race ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .race li {
+    display: grid;
+    grid-template-columns: 9.5rem 1fr 4.5rem;
+    align-items: center;
+    gap: var(--space-4);
+    font-family: var(--mono);
+    font-size: 0.875rem;
+    color: var(--ink-2);
+  }
+
+  .race li.own {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .race-track {
+    height: 0.875rem;
+  }
+
+  .race-bar {
+    display: block;
+    height: 100%;
+    width: calc(var(--w) * 100%);
+    border-radius: 3px;
+    background: var(--ink-3);
+    transform-origin: left;
+  }
+
+  .own .race-bar {
+    background: var(--rose);
+  }
+
+  .race-time {
+    text-align: right;
+  }
+
+  /* Shared two-column section */
+
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: var(--space-8);
+    align-items: center;
+  }
+
+  .split.reverse {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+
+  .split.reverse > :first-child {
+    order: 2;
+  }
+
+  .split-copy {
+    display: grid;
+    gap: var(--space-4);
+    max-width: 34rem;
+    justify-items: start;
+  }
+
+  .split-copy p {
+    color: var(--ink-2);
+  }
+
+  .trust {
+    background: var(--tint);
+    border-block: 1px solid var(--line);
+  }
+
+  /* Scheduler scene */
+
+  .mechanism {
+    padding-block: var(--space-8);
+  }
+
+  .mechanism-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: var(--space-8);
+    align-items: center;
+  }
+
+  .mechanism-copy {
+    display: grid;
+    gap: var(--space-6);
+  }
+
+  .steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+    display: grid;
+    gap: var(--space-5);
+  }
+
+  .steps li {
+    counter-increment: step;
+    display: grid;
+    grid-template-columns: 2.25rem 1fr;
+    column-gap: var(--space-3);
+    transition: opacity 0.4s var(--ease-out);
+  }
+
+  .steps li::before {
+    content: counter(step);
+    grid-row: span 2;
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    font: 600 0.8125rem var(--mono);
+    color: var(--ink-2);
+    transition:
+      background-color 0.4s var(--ease-out),
+      color 0.4s var(--ease-out),
+      border-color 0.4s var(--ease-out);
+  }
+
+  .steps li p {
+    color: var(--ink-2);
+    margin-top: var(--space-1);
+  }
+
+  .steps[data-active] li {
+    opacity: 0.45;
+  }
+
+  .steps[data-active] li.active {
+    opacity: 1;
+  }
+
+  .steps li.active::before {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--white);
+  }
+
+  .stage-wrap {
+    display: grid;
+    gap: var(--space-3);
+    overflow-x: clip;
+    padding-top: var(--space-5);
+  }
+
+  .stage {
+    --lane-h: 2.75rem;
+    position: relative;
+    height: calc(var(--lanes) * var(--lane-h));
+    margin-left: 4.75rem;
+  }
+
+  .lane {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(var(--lane) * var(--lane-h));
+    height: var(--lane-h);
+    border-top: 1px solid var(--line);
+  }
+
+  .lane:last-of-type {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .lane-name {
+    position: absolute;
+    right: calc(100% + var(--space-3));
+    top: 50%;
+    transform: translateY(-50%);
+    font: 0.75rem var(--mono);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+
+  .block {
+    position: absolute;
+    top: calc(var(--lane) * var(--lane-h) + 0.5rem);
+    left: calc(var(--x) * 100%);
+    width: calc(var(--w) * 100% - 2px);
+    height: calc(var(--lane-h) - 1rem);
+    border-radius: 3px;
+    background: oklch(0.72 0.14 155);
+  }
+
+  .finish {
+    position: absolute;
+    top: -0.75rem;
+    bottom: -0.75rem;
+    left: calc(var(--x) * 100%);
+    border-left: 2px solid var(--rose);
+  }
+
+  .finish span {
+    position: absolute;
+    bottom: calc(100% + 0.25rem);
+    right: 0.375rem;
+    color: var(--rose);
+    font: 600 0.75rem var(--mono);
+    white-space: nowrap;
+  }
+
+  .sweep {
+    position: absolute;
+    top: -0.75rem;
+    bottom: -0.75rem;
+    left: 0;
+    width: 1px;
+    background: var(--ink);
+    opacity: 0;
+  }
+
+  .stage-caption {
+    margin-top: var(--space-5);
+    color: var(--ink-2);
+    font-size: var(--step--1);
+  }
+
+  /* Import graph */
+
+  .affected {
+    background: var(--tint);
+    border-block: 1px solid var(--line);
+  }
+
+  .fact {
+    color: var(--ink) !important;
+  }
+
+  .graph {
+    margin: 0;
+  }
+
+  .graph svg {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .edge {
+    fill: none;
+    stroke: oklch(0.82 0.008 357);
+    stroke-width: 1.5;
+  }
+
+  .edge.hot {
+    stroke: var(--rose);
+    stroke-width: 2;
+  }
+
+  .node rect {
+    fill: var(--white);
+    stroke: oklch(0.8 0.008 357);
+  }
+
+  .node text,
+  .col-label {
+    font: 14px var(--mono);
+    fill: var(--ink);
+  }
+
+  .col-label {
+    fill: var(--ink-2);
+    font-size: 12px;
+  }
+
+  .node.changed rect {
+    fill: var(--rose);
+    stroke: var(--rose);
+  }
+
+  .node.changed text {
+    fill: var(--white);
+  }
+
+  .node.hit rect {
+    fill: var(--rose-wash);
+    stroke: var(--rose);
+  }
+
+  .node.cold {
+    opacity: 0.5;
+  }
+
+  .graph figcaption {
+    margin-top: var(--space-4);
+    font-size: var(--step--1);
+    color: var(--ink-2);
+  }
+
+  .graph figcaption strong {
+    color: var(--ink);
+  }
+
+  .dot {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 2px;
+    background: var(--rose);
+    margin-right: var(--space-1);
+  }
+
+  /* Agents */
+
+  .agents-head,
+  .bench-head {
+    display: grid;
+    gap: var(--space-4);
+    max-width: 44rem;
+    margin-bottom: var(--space-7);
+  }
+
+  .agents-head p,
+  .bench-head p {
+    color: var(--ink-2);
+  }
+
+  .agents-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    column-gap: var(--space-8);
+    row-gap: var(--space-6);
+    align-items: start;
+  }
+
+  .agent-point {
+    display: grid;
+    gap: var(--space-2);
+    grid-column: 1;
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--line);
+  }
+
+  .agent-point p {
+    color: var(--ink-2);
+  }
+
+  .agent-term {
+    grid-column: 2;
+    grid-row: span 2;
+  }
+
+  .agents-grid > :nth-child(2) {
+    grid-row: 1 / span 2;
+  }
+
+  .agents-grid > :nth-child(5) {
+    grid-row: 3 / span 2;
+  }
+
+  .command {
+    position: relative;
+    margin-top: var(--space-2);
+    padding: var(--space-3) 5.5rem var(--space-3) var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--term);
+    color: var(--term-text);
+    font-size: 0.875rem;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .command .copy {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  /* Benchmarks */
+
+  .bench-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+    gap: var(--space-7) var(--space-8);
+  }
+
+  .bench-group h3 {
+    font-size: var(--step-0);
+    margin-bottom: var(--space-4);
+  }
+
+  dl {
+    margin: 0;
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .bench-row {
+    display: grid;
+    grid-template-columns: 11.5rem 1fr;
+    gap: var(--space-4);
+    align-items: center;
+    font: 0.8125rem var(--mono);
+    color: var(--ink-2);
+  }
+
+  .bench-row.own {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  dt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  dd {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr 6.75rem;
+    gap: var(--space-3);
+    align-items: center;
+  }
+
+  .bench-track {
+    height: 0.75rem;
+  }
+
+  .bench-bar {
+    display: block;
+    height: 100%;
+    width: calc(var(--w) * 100%);
+    border-radius: 2px;
+    background: var(--ink-3);
+    transform-origin: left;
+  }
+
+  .own .bench-bar {
+    background: var(--rose);
+  }
+
+  .bench-value {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .factor {
+    color: var(--ink-2);
+  }
+
+  .own .factor {
+    color: var(--rose);
+  }
+
+  /* Plugins */
+
+  .plugins {
+    border-top: 1px solid var(--line);
+  }
+
+  .plugin-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+  }
+
+  .plugin-list li {
+    display: grid;
+    grid-template-columns: 10rem 1fr;
+    gap: var(--space-4);
+    padding-block: var(--space-4);
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+  }
+
+  .plugin-list li:first-child {
+    border-top: 1px solid var(--line);
+  }
+
+  .plugin-list code {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--ink);
+    font-weight: 700;
+    font-size: 0.875rem;
+  }
+
+  /* Closing call to action: the one drenched surface. */
+
+  .cta {
+    background: var(--rose-deep);
+    color: var(--white);
+  }
+
+  .cta-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-8);
+    align-items: center;
+  }
+
+  .cta h2 {
+    font-size: var(--step-4);
+    max-width: 12ch;
+  }
+
+  .cta-steps {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .cta-steps p {
+    max-width: 30rem;
+  }
+
+  @media (max-width: 60rem) {
+    .hero-grid,
+    .split,
+    .mechanism-grid,
+    .agents-grid,
+    .cta-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .split.reverse {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .split.reverse > :first-child {
+      order: 0;
+    }
+
+    .agents-grid > *,
+    .agents-grid > :nth-child(2),
+    .agents-grid > :nth-child(5) {
+      grid-column: 1;
+      grid-row: auto;
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .race li {
+      grid-template-columns: 6.5rem 1fr 3.5rem;
+      gap: var(--space-2);
+      font-size: 0.75rem;
+    }
+
+    .bench-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
+    }
+
+    .plugin-list li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
+    }
+
+    .stage {
+      --lane-h: 2.25rem;
+      margin-left: 0;
+      margin-top: var(--space-5);
+    }
+
+    .lane-name {
+      right: auto;
+      left: 0;
+      top: -0.1rem;
+      transform: translateY(-100%);
+      font-size: 0.6875rem;
+      display: none;
+    }
+  }
+</style>
