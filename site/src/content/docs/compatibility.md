@@ -23,7 +23,7 @@ the same as with pytest-xdist.
 | pytest-cov flags | ✅ handled by pyox, combined across workers |
 | xdist's `worker_id`, `testrun_uid`, `PYTEST_XDIST_WORKER` | ✅ set per worker |
 | pytest exit codes | ✅ 0 to 5 |
-| Python / pytest | 3.9+ / 7+; tested so far with 3.15 / 9.2 |
+| Python / pytest | 3.10+ / 7+; tested so far with 3.15 / 9.2 |
 | macOS, Linux | ✅ |
 | Windows | not tested yet; no stack dumps on timeout |
 
