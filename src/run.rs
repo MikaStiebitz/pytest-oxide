@@ -156,7 +156,6 @@ pub fn run(files: &[TestFile], opts: &Options, cache: &mut Cache, reporter: &mut
                             failures += 1;
                             if opts.maxfail.is_some_and(|m| failures >= m) && !stopping {
                                 stopping = true;
-                                summary.interrupted = true;
                                 slots.iter().filter_map(|s| s.worker.as_ref()).for_each(Worker::kill);
                             }
                         }

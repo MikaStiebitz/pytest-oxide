@@ -90,8 +90,8 @@ impl Reporter {
             s.bold("veloce"),
             s.dim(&format!("v{}", env!("CARGO_PKG_VERSION"))),
             s.dim("·"),
-            plural_count(tests, "test"),
-            plural_count(files, "file"),
+            plural(tests, "test"),
+            plural(files, "file"),
         );
         if workers > 0 {
             line.push_str(&format!(" {} {}", s.dim("·"), plural(workers, "worker")));
@@ -359,10 +359,6 @@ fn truncate(s: &str, max: usize) -> String {
 
 fn term_width() -> usize {
     std::env::var("COLUMNS").ok().and_then(|c| c.parse().ok()).filter(|&w| w > 20).unwrap_or(88)
-}
-
-fn plural_count(n: usize, word: &str) -> String {
-    if n == 1 { format!("1 {word}") } else { format!("{} {word}s", thousands(n)) }
 }
 
 fn round(x: f64) -> f64 {

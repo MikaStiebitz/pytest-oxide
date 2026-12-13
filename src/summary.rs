@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use crate::text::plural;
+use crate::text::{plural, thousands};
 use crate::worker::{Outcome, TestReport};
 
 /// pytest's order in the final summary line.
@@ -28,7 +28,6 @@ pub struct Summary {
     pub elapsed: Duration,
     pub workers: usize,
     pub versions: Option<(String, String)>,
-    pub interrupted: bool,
 }
 
 impl Summary {
@@ -56,7 +55,8 @@ impl Summary {
     pub fn exit_code(&self) -> i32 {
         if !self.internal.is_empty() {
             3
-        } else if self.interrupted || !self.collect_errors.is_empty() {
+        } else if !self.collect_errors.is_empty() {
+            // pytest reports collection errors as an interrupted session.
             2
         } else if self.is_failure() {
             1
@@ -87,7 +87,7 @@ impl Summary {
                 let text = match key.as_str() {
                     "error" => plural(n, "error"),
                     "warnings" => plural(n, "warning"),
-                    _ => format!("{n} {key}"),
+                    _ => format!("{} {key}", thousands(n)),
                 };
                 let color = match key.as_str() {
                     "failed" | "error" => "red",

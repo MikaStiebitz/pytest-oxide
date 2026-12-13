@@ -174,8 +174,8 @@ fn select(ctx: &Ctx, mut files: Vec<TestFile>, cache: &Cache, changed: Option<Ve
             notes.push(format!(
                 "{} changed → {} of {} test files affected",
                 text::plural(sel.changed, "file"),
-                files.len(),
-                total
+                text::thousands(files.len()),
+                text::thousands(total)
             ));
         }
     }

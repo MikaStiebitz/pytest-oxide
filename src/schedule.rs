@@ -41,9 +41,10 @@ pub fn worker_count(requested: Option<usize>, jobs: &[Job]) -> usize {
     let want = match requested {
         Some(n) => n,
         None => {
-            // Starting pytest costs ~0.2s of CPU; don't spawn workers that can't earn it back.
+            // Workers start in parallel, so extras cost CPU rather than wall time.
+            // Only runs that are over in a blink are better off on fewer interpreters.
             let total: f64 = jobs.iter().map(|j| j.weight).sum();
-            ((total / 0.15).ceil() as usize).clamp(1, cpus)
+            if total < 0.5 { ((total / 0.1).ceil() as usize).clamp(1, cpus) } else { cpus }
         }
     };
     want.clamp(1, jobs.len().max(1))
