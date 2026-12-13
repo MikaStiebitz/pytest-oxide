@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="380" viewBox="0 0 960 380" role="img" aria-label="Benchmark: pytest 20.18s, pytest -n auto 12.58s, pyox 3.94s, pyox --affected 1.10s">
+<style>
+  @keyframes grow { from { transform: scaleX(0); } }
+  @keyframes show { from { opacity: 0; } }
+  .grow { transform-box: fill-box; transform-origin: left center; animation: grow var(--d, 1.6s) cubic-bezier(0.22, 1, 0.36, 1) var(--w, 0s) backwards; }
+  .show { animation: show 0.5s ease-out var(--w, 0s) backwards; }
+  @media (prefers-reduced-motion: reduce) { .grow, .show { animation: none; } }
+</style>
+<text x="32" y="52" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#1b1416">20,843 tests in 1,000 files</text>
+<text x="32" y="80" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="15" fill="#5b5355">Wall time in seconds, lower is better</text>
+<text x="212" y="140" text-anchor="end" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="15" font-weight="400" fill="#1b1416">pytest</text>
+<rect class="grow" style="--w:0.00s" x="232" y="120" width="560.0" height="28" rx="4" fill="#ddd6d8"/>
+<text class="show" style="--w:0.60s" x="804.0" y="140" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="15"><tspan fill="#1b1416" font-weight="400">20.18s</tspan></text>
+<text x="212" y="192" text-anchor="end" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="15" font-weight="400" fill="#1b1416">pytest -n auto</text>
+<rect class="grow" style="--w:0.15s" x="232" y="172" width="349.1" height="28" rx="4" fill="#ddd6d8"/>
+<text class="show" style="--w:0.75s" x="593.1" y="192" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="15"><tspan fill="#1b1416" font-weight="400">12.58s</tspan><tspan dx="10" fill="#c72b76" font-weight="600">1.6× faster</tspan></text>
+<text x="212" y="244" text-anchor="end" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="15" font-weight="600" fill="#1b1416">pyox</text>
+<rect class="grow" style="--w:0.30s" x="232" y="224" width="109.3" height="28" rx="4" fill="#c72b76"/>
+<text class="show" style="--w:0.90s" x="353.3" y="244" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="15"><tspan fill="#1b1416" font-weight="600">3.94s</tspan><tspan dx="10" fill="#c72b76" font-weight="600">5.1× faster</tspan></text>
+<text x="212" y="296" text-anchor="end" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="15" font-weight="600" fill="#1b1416">pyox --affected</text>
+<rect class="grow" style="--w:0.45s" x="232" y="276" width="30.5" height="28" rx="4" fill="#c72b76"/>
+<text class="show" style="--w:1.05s" x="274.5" y="296" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="15"><tspan fill="#1b1416" font-weight="600">1.10s</tspan><tspan dx="10" fill="#c72b76" font-weight="600">20× faster</tspan><tspan dx="10" fill="#5b5355">one module changed</tspan></text>
+<text x="32" y="352" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="14" fill="#5b5355">Apple M5 Pro, 18 cores · Python 3.15 · pytest 9.2 · pytest-xdist 3.9 · hyperfine, 5 runs · generated suite, see bench/</text>
+</svg>

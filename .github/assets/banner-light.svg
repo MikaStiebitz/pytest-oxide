@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="440" viewBox="0 0 1280 440" role="img" aria-label="pytest-oxide: your pytest suite, several times faster">
+<style>
+  @keyframes grow { from { transform: scaleX(0); } }
+  @keyframes show { from { opacity: 0; } }
+  .grow { transform-box: fill-box; transform-origin: left center; animation: grow var(--d, 1.6s) cubic-bezier(0.22, 1, 0.36, 1) var(--w, 0s) backwards; }
+  .show { animation: show 0.5s ease-out var(--w, 0s) backwards; }
+  @media (prefers-reduced-motion: reduce) { .grow, .show { animation: none; } }
+</style>
+<text x="64" y="176" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="76" font-weight="700" letter-spacing="-2.2" fill="#1b1416">pytest<tspan fill="#c72b76">-oxide</tspan></text>
+<text font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif" font-size="27" fill="#5b5355"><tspan x="66" y="236">Your pytest suite, several times faster.</tspan><tspan x="66" y="274">Built for the agent loop.</tspan></text>
+<rect x="66" y="314" width="221" height="42" rx="21" fill="#ffe7ef"/>
+<text x="176.5" y="341" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="17" fill="#af1865">drop-in for pytest</text>
+<rect x="297" y="314" width="190" height="42" rx="21" fill="#ffe7ef"/>
+<text x="392.0" y="341" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="17" fill="#af1865">written in Rust</text>
+<rect x="497" y="314" width="139" height="42" rx="21" fill="#ffe7ef"/>
+<text x="566.5" y="341" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="17" fill="#af1865">MCP server</text>
+<rect x="704" y="48" width="512" height="344" rx="14" fill="#1b1416" stroke="#1b1416"/>
+<text x="732" y="94" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="18" fill="#ebe6e8"><tspan fill="#9e9698">$</tspan> pyox</text>
+<text x="732" y="124" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="14.5" fill="#9e9698">20,843 tests · 1,000 files · 18 workers</text>
+<rect x="732" y="146" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:2.00s;--w:0.4s">
+<rect x="732" y="146" width="456.0" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="923.5" y="146" width="2" height="5" fill="#1b1416"/>
+<rect x="1055.8" y="146" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="155" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.98s;--w:0.4s">
+<rect x="732" y="155" width="451.4" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="903.5" y="155" width="2" height="5" fill="#1b1416"/>
+<rect x="1030.0" y="155" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="164" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.97s;--w:0.4s">
+<rect x="732" y="164" width="449.2" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="961.1" y="164" width="2" height="5" fill="#1b1416"/>
+<rect x="1091.3" y="164" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="173" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.99s;--w:0.4s">
+<rect x="732" y="173" width="453.7" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="881.7" y="173" width="2" height="5" fill="#1b1416"/>
+<rect x="1013.3" y="173" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="182" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.94s;--w:0.4s">
+<rect x="732" y="182" width="442.3" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="939.9" y="182" width="2" height="5" fill="#1b1416"/>
+<rect x="1063.7" y="182" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="191" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.96s;--w:0.4s">
+<rect x="732" y="191" width="446.9" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="910.8" y="191" width="2" height="5" fill="#1b1416"/>
+<rect x="1040.3" y="191" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="200" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:2.00s;--w:0.4s">
+<rect x="732" y="200" width="456.0" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="896.2" y="200" width="2" height="5" fill="#1b1416"/>
+<rect x="1051.2" y="200" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="209" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.95s;--w:0.4s">
+<rect x="732" y="209" width="444.6" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="949.9" y="209" width="2" height="5" fill="#1b1416"/>
+<rect x="1074.3" y="209" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="218" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.98s;--w:0.4s">
+<rect x="732" y="218" width="451.4" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="930.6" y="218" width="2" height="5" fill="#1b1416"/>
+<rect x="1039.0" y="218" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="227" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.93s;--w:0.4s">
+<rect x="732" y="227" width="440.0" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="886.0" y="227" width="2" height="5" fill="#1b1416"/>
+<rect x="1013.6" y="227" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="236" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.97s;--w:0.4s">
+<rect x="732" y="236" width="449.2" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="965.6" y="236" width="2" height="5" fill="#1b1416"/>
+<rect x="1086.8" y="236" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="245" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.99s;--w:0.4s">
+<rect x="732" y="245" width="453.7" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="909.0" y="245" width="2" height="5" fill="#1b1416"/>
+<rect x="1058.7" y="245" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="254" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.96s;--w:0.4s">
+<rect x="732" y="254" width="446.9" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="937.6" y="254" width="2" height="5" fill="#1b1416"/>
+<rect x="1062.7" y="254" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="263" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.94s;--w:0.4s">
+<rect x="732" y="263" width="442.3" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="913.4" y="263" width="2" height="5" fill="#1b1416"/>
+<rect x="1028.4" y="263" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="272" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.98s;--w:0.4s">
+<rect x="732" y="272" width="451.4" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="899.0" y="272" width="2" height="5" fill="#1b1416"/>
+<rect x="1016.4" y="272" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="281" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:2.00s;--w:0.4s">
+<rect x="732" y="281" width="456.0" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="960.0" y="281" width="2" height="5" fill="#1b1416"/>
+<rect x="1087.7" y="281" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="290" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.95s;--w:0.4s">
+<rect x="732" y="290" width="444.6" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="923.2" y="290" width="2" height="5" fill="#1b1416"/>
+<rect x="1056.6" y="290" width="2" height="5" fill="#1b1416"/>
+</g>
+<rect x="732" y="299" width="456" height="5" rx="2.5" fill="#383033"/>
+<g class="grow" style="--d:1.97s;--w:0.4s">
+<rect x="732" y="299" width="449.2" height="5" rx="2.5" fill="#f175a6"/>
+<rect x="884.7" y="299" width="2" height="5" fill="#1b1416"/>
+<rect x="1024.0" y="299" width="2" height="5" fill="#1b1416"/>
+</g>
+<text class="show" style="--w:2.5s" x="732" y="338" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="18" fill="#ebe6e8"><tspan fill="#6de18b">20,843 passed</tspan> in 4.10s</text>
+<text class="show" style="--w:2.8s" x="732" y="366" font-family="ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace" font-size="14.5" fill="#9e9698">pytest: 20.18s · pytest -n auto: 12.58s</text>
+</svg>
