@@ -14,7 +14,7 @@
 ![Status: alpha](https://img.shields.io/badge/status-alpha-f5c761)
 
 **[Install](#install)** · **[Quick start](#quick-start)** · **[For agents](#for-coding-agents)** ·
-**[Benchmarks](#benchmarks)** · **[Docs](site/src/content/docs)**
+**[Benchmarks](#benchmarks)** · **[Docs](https://pytest-oxide.vercel.app/docs)**
 
 </div>
 

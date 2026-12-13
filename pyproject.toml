@@ -20,6 +20,8 @@ classifiers = [
 ]
 
 [project.urls]
+Homepage = "https://pytest-oxide.vercel.app"
+Documentation = "https://pytest-oxide.vercel.app/docs"
 Repository = "https://github.com/MikaStiebitz/pytest-oxide"
 Issues = "https://github.com/MikaStiebitz/pytest-oxide/issues"
 Changelog = "https://github.com/MikaStiebitz/pytest-oxide/releases"
