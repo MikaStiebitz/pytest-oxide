@@ -1,96 +1,130 @@
 <div align="center">
 
-# veloce
+# pytest-oxide
 
-**A fast, pytest-compatible test runner written in Rust.**
+**Your pytest suite, several times faster. Built for the agent loop.**
 
-Your tests, your fixtures, your plugins: run by real pytest, scheduled by Rust.
+`pyox` is a drop-in runner for pytest, written in Rust. It doesn't reimplement pytest:
+it runs *your* pytest, with your fixtures, conftest files and plugins, on every core.
 
 ![license](https://img.shields.io/badge/license-MIT-blue)
-![rust](https://img.shields.io/badge/rust-2024-orange)
-![pytest](https://img.shields.io/badge/pytest-7%20%E2%80%93%209-green)
+![python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![status](https://img.shields.io/badge/status-alpha-yellow)
 
 </div>
 
 ```console
-$ veloce --affected
-veloce v0.1.0 · 1,681 tests in 82 files · 18 workers · 1 file changed → 82 of 1,000 test files affected
-1,681 passed in 1.09s · 18 workers · python 3.15.2 · pytest 9.2.0
+$ pyox
+pyox v0.1.0 · 20,843 tests in 1,000 files · 18 workers
+20,843 passed in 4.10s
 ```
 
-| 20,843 tests, 1,000 files | pytest | pytest-xdist | **veloce** |
-|---|---:|---:|---:|
-| full run | 20.6 s | 14.0 s | **4.0 s** |
-| collect only | 5.2 s | – | **0.04 s** |
+| 1,000 test files · 20,843 tests | time | |
+|---|---:|---|
+| `pytest` | 20.2 s | |
+| `pytest -n auto` (xdist) | 12.6 s | 1.6× faster |
+| **`pyox`** | **3.9 s** | **5.1× faster** |
+| **`pyox --affected`** (one module changed) | **1.1 s** | **20× faster** |
 
-<sub>Apple M5 Pro, generated suite, details and caveats in [Benchmarks](#benchmarks).</sub>
+<sub>Generated suite, Apple M5 Pro (18 cores), Python 3.15, pytest 9.2. Details and
+caveats under [Benchmarks](#benchmarks).</sub>
 
-veloce finds your tests **statically**, spreads them over a pool of **real pytest
-workers** and remembers how long every file takes, so the next run is balanced
-better. With `--affected` it reads your imports and only runs the tests your
-change can reach.
+## Why pyox
 
-It was built for the way tests are run now: a coding agent edits a file, runs the
-suite, reads the failure, edits again, a few dozen times per task. Every second
-pytest spends starting up is paid again on every loop.
+Coding agents run tests dozens of times per task: edit, run, read the failure, edit
+again. Every second of test startup is paid on every loop, and every line of noise in
+the output is paid in tokens. pyox makes that loop short and quiet, without asking you
+to change a single test.
 
-## Highlights
-
-- **Drop-in.** Same paths, node ids, `-k`, `-m`, `-x`, `--lf`, same exit codes.
-  Your tests run inside pytest itself, so fixtures, `conftest.py`, markers and
-  plugins behave exactly as before.
-- **Static collection.** A tree-sitter pass over your sources finds every test,
-  including `@pytest.mark.parametrize` ids, without importing anything.
-  `veloce --collect-only` answers in milliseconds.
-- **Scheduling that learns.** Files are packed onto workers longest-first using
-  the timings of earlier runs. Small suites get fewer workers instead of paying
-  for 16 interpreter startups.
-- **`--affected`.** Builds an import graph of your project and runs only the
-  tests that can see your uncommitted changes (or everything since `main`).
-- **Made for agents.** `--format llm` prints failures and a one-line summary,
-  nothing else: no progress bars, no colors, tracebacks clipped to what matters.
-  It switches on by itself inside Claude Code.
-- **Crash-proof.** If a test segfaults or calls `os._exit`, that test is reported
-  as failed and the rest of the worker's files keep running.
-- **Plays well with CI.** `--junitxml`, `--format json`, `--durations`.
+- **It is pytest.** Each worker is a real `pytest.main()`. Fixtures, `conftest.py`,
+  markers, hooks, plugins, assertion rewriting: unchanged, because nothing was
+  reimplemented. `pyox verify` proves it on your suite.
+- **Fast where pytest is slow.** Tests are found by a static tree-sitter pass, without
+  importing anything, then packed onto workers by the time each file took last run.
+  Unlike pytest-xdist, a worker only imports the files it runs.
+- **Runs only what your change can break.** `--affected` follows your imports from the
+  files you changed to the tests that can see them.
+- **Made for agents.** An MCP server (`pyox mcp`), a compact `llm` output that shows
+  failures and nothing else, and timeouts that show *where* a test hung.
+- **Ready for CI.** Coverage with pytest-cov's flags, combined across workers.
+  JUnit XML, JSON, flaky-test reruns, pytest's exit codes.
 
 ## Install
 
-veloce needs Python with pytest in the environment you test, like pytest itself.
-
 ```bash
-# from source, until the first release is on PyPI
-git clone <this repo> && cd pyveloce
-cargo install --path .
+uv tool install pytest-oxide     # or: pipx install pytest-oxide
 ```
 
-Wheels for `pip install pyveloce` / `uv tool install pyveloce` are built with
-maturin (`pyproject.toml` is ready); publishing is on the roadmap.
+Or as a dev dependency in your project (`uv add --dev pytest-oxide`,
+`pip install pytest-oxide`), or with `cargo install pytest-oxide`. The package ships a
+single native binary, `pyox`; it needs Python and pytest in the environment you test,
+like pytest itself.
 
-veloce picks the interpreter in this order: `--python`, `$VELOCE_PYTHON`, the
-active virtualenv, a `.venv` or `venv` next to your project, then `python3`.
+> **Note** pytest-oxide is not on PyPI or crates.io yet. Until the first release, build it
+> from source: `cargo install --path .`
 
-## Usage
+pyox picks the interpreter in this order: `--python`, `$PYOX_PYTHON`, the active
+virtualenv, a `.venv` or `venv` next to your project, then `python3`.
+
+## Quick start
+
+Replace `pytest` with `pyox`. The arguments you use day to day work the same:
 
 ```bash
-veloce                          # whole suite, like `pytest`
-veloce tests/api -k login       # subset, like pytest
-veloce tests/test_db.py::TestUser::test_create
-veloce --lf                     # rerun last failures
-veloce --affected               # tests touched by uncommitted changes
-veloce --affected main          # tests touched since branching off main
-veloce -w                       # watch mode: rerun affected tests on save
-veloce --collect-only           # list tests without importing anything
-veloce -n 4                     # fixed worker count (default: auto)
-veloce --format llm             # compact output for coding agents
-veloce -- -p no:randomly -W error   # anything else goes straight to pytest
+pyox                              # the whole suite
+pyox tests/api -k "login and not slow" -x
+pyox tests/test_db.py::TestUser::test_create
+pyox --lf                         # last failures
+pyox --affected                   # tests your uncommitted changes can reach
+pyox --affected main              # ... since branching off main
+pyox -w                           # watch: rerun affected tests on save
+pyox --cov=src --cov-report=term-missing
+pyox -- -p no:randomly -W error   # anything else goes straight to pytest
 ```
 
-### Output for agents
+Before you switch, check that pyox and pytest agree on your suite:
 
 ```console
-$ veloce --format llm tests/test_cart.py::test_wrong_total tests/test_cart.py::TestCart
+$ pyox verify
+pyox verify · running the suite with plain pytest, then with pyox…
+pytest     24.65s  one process
+pyox         4.10s  18 workers · 6.0× faster
+
+✓ same outcome for all 20,843 tests (20,843 passed)
+```
+
+It runs the suite once with plain pytest in one process and once with pyox, then compares
+every test id and outcome. Any difference is listed; usually it is a test that depends on
+the order tests run in.
+
+## For coding agents
+
+### MCP server
+
+`pyox mcp` speaks the [Model Context Protocol](https://modelcontextprotocol.io) on
+stdio. Agents get two tools: `run_tests` (paths, `-k`, `-m`, affected, last failed,
+timeout, reruns, coverage) and `list_tests`. Results come back as failures plus one
+summary line; a run that fails tests is a normal result, not a tool error.
+
+```bash
+claude mcp add pyox -- pyox mcp
+```
+
+For other clients (Cursor, Windsurf, Zed, VS Code), add the same command to their MCP
+config:
+
+```json
+{ "mcpServers": { "pyox": { "command": "pyox", "args": ["mcp"] } } }
+```
+
+### Output that costs fewer tokens
+
+`--format llm` prints failures with short tracebacks, clipped to the last 60 lines, and
+the summary. No progress bar, no colors, no passing tests. It turns on by itself inside
+Claude Code; elsewhere set `PYOX_FORMAT=llm`.
+
+```console
+$ pyox --format llm
 FAILED tests/test_cart.py::test_wrong_total
 tests/test_cart.py:22: in test_wrong_total
     assert total({"apple": 1}) == 4
@@ -102,139 +136,208 @@ debug: computing total
 1 failed, 3 passed in 0.25s
 ```
 
-Set `VELOCE_FORMAT=llm` in your agent's environment, or rely on the automatic
-switch when `CLAUDECODE` is set. `--format json` emits one JSON object per test
-plus a summary line, if your tooling would rather parse.
+### Hanging tests
 
-### Affected tests
+A test that hangs stalls an agent until someone notices. With `--timeout`, pyox stops
+the test, reports it as failed with the stack it was stuck in, replaces the worker and
+carries on with the rest:
 
 ```console
-$ echo "# tweak" >> src/app/mod3.py
-$ veloce --affected
-veloce v0.1.0 · 1,681 tests in 82 files · 18 workers · 1 file changed → 82 of 1,000 test files affected
+$ pyox --timeout 1 tests/test_hang.py
+tests/test_hang.py::test_hangs timed out after 1s
+FAILED tests/test_hang.py::test_hangs
+Timeout: the test ran longer than 1s and was stopped.
+
+Current thread 0x00000001f949a240 (most recent call last):
+  File "tests/test_hang.py", line 10 in test_hangs
+  File "tests/test_hang.py", line 6 in wait_forever
+
+1 failed, 1 passed in 1.78s
 ```
 
-veloce follows `import` and `from … import` statements (relative ones too),
-package `__init__.py` files and the `conftest.py` files above each test. A changed
-non-Python file selects the modules that mention its name, so `fixtures/user.json`
-reruns the tests that load it. Changing `pyproject.toml`, `setup.cfg`, lockfiles
-and other project config runs everything.
+### Suggested AGENTS.md / CLAUDE.md lines
+
+```markdown
+- Run tests with `pyox` (or the pyox MCP tools), not `pytest`.
+- After a change, run `pyox --affected` first; run the full suite before finishing.
+- Use `pyox --lf` to recheck failures.
+```
+
+## Coverage
+
+pyox takes pytest-cov's flags, from the command line or from `addopts` in your pytest
+config, so an existing setup keeps working:
+
+```bash
+pyox --cov=src --cov-branch --cov-report=term-missing --cov-report=xml --cov-fail-under=90
+```
+
+Each worker records its own data with coverage.py; pyox combines them and writes the
+reports once, as if one process had run everything. It needs `coverage` installed, not
+pytest-cov. Supported reports: `term`, `term-missing` (both with `:skip-covered`),
+`html`, `xml`, `json`, `lcov` and `annotate`, each with an optional `:DEST`. Settings in
+`.coveragerc` or `[tool.coverage]` apply as usual.
+
+## Flaky tests and reruns
+
+`--reruns N` runs failing tests again, in fresh workers, up to N times. A test that passes
+on a rerun is reported as **flaky**, listed separately, and doesn't fail the run. In
+`--format json` the summary carries a `flaky` list, so CI can track them.
+
+## Configuration
+
+pyox reads pytest's own configuration (`pytest.toml`, `pytest.ini`, `pyproject.toml`,
+`tox.ini`, `setup.cfg`): `testpaths`, `python_files`, `python_classes`,
+`python_functions`, `norecursedirs`, `pythonpath`, `addopts`. Its own defaults go in
+`pyproject.toml`, as the same flags you would type:
+
+```toml
+[tool.pyox]
+addopts = ["--timeout", "60", "--reruns", "1"]
+```
+
+`PYOX_ADDOPTS` does the same from the environment. Command-line flags win.
+
+## In CI
+
+```yaml
+- run: pip install pytest-oxide
+- run: pyox --cov=src --cov-report=xml --junitxml=junit.xml --timeout 300 --reruns 2
+```
 
 ## How it works
 
 ```
-                 ┌──────────────────────── veloce (Rust) ────────────────────────┐
- pyproject.toml ─┤ config → walk → tree-sitter parse → -k / --lf / --affected    │
-  your tests    ─┤        → schedule by cached durations (LPT) → N workers       │
-                 └──────┬──────────────────┬──────────────────┬──────────────────┘
-                        │ JSON lines       │                  │
-                 ┌──────▼──────┐    ┌──────▼──────┐    ┌──────▼──────┐
-                 │ python      │    │ python      │    │ python      │
-                 │ pytest.main │    │ pytest.main │    │ pytest.main │
-                 │ files A, D  │    │ files B, E  │    │ files C     │
-                 └─────────────┘    └─────────────┘    └─────────────┘
+                ┌──────────────────────── pyox (Rust) ─────────────────────────┐
+ pyproject.toml ┤ config → walk → tree-sitter parse → -k / --lf / --affected   │
+  your tests    ┤       → schedule by recorded durations (LPT) → N workers     │
+                └──────┬──────────────────┬──────────────────┬─────────────────┘
+                       │ JSON lines       │                  │
+                ┌──────▼──────┐    ┌──────▼──────┐    ┌──────▼──────┐
+                │ python      │    │ python      │    │ python      │
+                │ pytest.main │    │ pytest.main │    │ pytest.main │
+                │ files A, D  │    │ files B, E  │    │ files C     │
+                └─────────────┘    └─────────────┘    └─────────────┘
 ```
 
-1. **Collect statically.** veloce reads pytest's own config files
-   (`pytest.toml`, `pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg`),
-   honours `testpaths`, `python_files`, `python_classes`, `python_functions`,
-   `norecursedirs` and `collect_ignore`, and parses every test file in parallel.
-   Parametrize ids follow pytest's id rules, escaping included.
-2. **Schedule.** Each file is a job weighted by its last measured cost (import
-   plus test time). Jobs are packed onto workers longest-first. Each worker gets
-   whole files, so module- and class-scoped fixtures run once, as they would
-   under pytest.
-3. **Run.** Each worker is one Python process running `pytest.main()` with a
-   small plugin that streams results back as JSON lines. Only the worker's
-   own files are collected; unlike pytest-xdist, no worker imports the whole
-   suite.
-4. **Report.** Results are merged into one pytest-style summary, timings and
-   failures go to `.veloce_cache/` for the next run.
+1. **Collect statically.** pyox honours pytest's discovery rules and parses every test
+   file in parallel. Parametrize ids follow pytest's id rules, escaping included.
+2. **Schedule.** Each file is a job weighted by its last measured cost (import plus test
+   time), packed onto workers longest-first. Files stay whole, so module- and class-scoped
+   fixtures run once, as under pytest.
+3. **Run.** Each worker runs `pytest.main()` on its own files with a small plugin that
+   streams results back. A worker that crashes or times out is replaced and the rest of
+   its files still run.
+4. **Report.** Results are merged into one pytest-style report; timings and failures go
+   to `.pyox_cache/` for the next run.
 
-### Compatibility
+`--affected` builds a static import graph: absolute and relative imports, package
+`__init__.py` files and the `conftest.py` files above each test. A changed data file
+selects the modules that mention its name; changed project config runs everything.
+
+## Compatibility
 
 | | |
 |---|---|
-| Fixtures, `conftest.py`, markers, plugins | ✅ run by pytest itself |
-| `-k`, `-m`, `-x`, `--maxfail`, `-s`, `-v`, `--tb` | ✅ |
-| `--lf`, `--junitxml`, `--durations` | ✅ (veloce's own implementation) |
-| pytest exit codes | ✅ 0, 1, 2, 3, 4, 5 |
+| Fixtures, `conftest.py`, hooks, markers, plugins | ✅ run by pytest itself |
+| `-k`, `-m`, `-x`, `--maxfail`, `-s`, `-v`, `--tb`, `--lf`, `--durations`, `--junitxml` | ✅ |
+| pytest-cov flags (`--cov`, `--cov-report`, `--cov-fail-under`, ...) | ✅ combined across workers |
+| pytest exit codes | ✅ 0 to 5 |
 | xdist's `worker_id`, `testrun_uid`, `PYTEST_XDIST_WORKER` | ✅ set per worker |
-| `-n` / `--dist` in `addopts` | ignored, veloce does the parallelism |
-| session-scoped fixtures | run once **per worker**, same as with xdist |
-| pytest-cov | not yet: coverage data isn't combined across workers |
+| `-n` / `--dist` in `addopts` | ignored, pyox does the parallelism |
+| session-scoped fixtures | once **per worker**, as with xdist |
+| pytest-django, pytest-asyncio, pytest-mock, pytest-bdd | ✅ tested; each worker gets its own Django test database |
+| Python / pytest | 3.9+ / 7+ supported, so far tested with 3.15 / 9.2 |
+| macOS, Linux | ✅ (developed on macOS) |
+| Windows | not tested yet; stack dumps on timeout are Unix only |
 
-`--collect-only` is static. It shows every id that can be known without running
-code. Parametrize values computed at runtime show as `test_x[…]`; modules that
-fail to import show up when the tests actually run.
+**Limitations.** `--collect-only` is static: tests created at import time, like pytest-bdd
+scenarios, run normally but are only named, per file, in the listing. Ids computed at
+runtime show as `test_x[…]`,
+and import errors show when the tests run. Dynamic imports (`importlib.import_module`)
+are invisible to `--affected`. Coverage of a test that crashed its worker is lost.
+
+## Compared to
+
+| | pytest | pytest-xdist | pytest-testmon | **pyox** |
+|---|:---:|:---:|:---:|:---:|
+| Runs your tests with real pytest | ✅ | ✅ | ✅ | ✅ |
+| Parallel | | ✅ | | ✅ |
+| Collection without importing | | | | ✅ |
+| Workers import only their own files | | | | ✅ |
+| Scheduling by measured duration | | | | ✅ |
+| Only tests affected by a change | | | ✅ (coverage based) | ✅ (import graph) |
+| Coverage combined across workers | with pytest-cov | with pytest-cov | | ✅ |
+| Per-test timeout with stack | plugin | plugin | | ✅ |
+| Flaky detection | plugin | plugin | | ✅ |
+| Agent output and MCP server | | | | ✅ |
+| Verify against plain pytest | | | | ✅ |
+
+There are several other Rust-based runners. Most reimplement parts of pytest or bring
+their own test API, so fixtures, hooks or plugins you rely on may behave differently.
+pyox deliberately leaves running tests to pytest and only speeds up everything around it.
+
+## Benchmarks
+
+Measured with [hyperfine](https://github.com/sharkdp/hyperfine) (1 warmup, 5 runs) on an
+Apple M5 Pro with 18 cores, Python 3.15.2, pytest 9.2.0, pytest-xdist 3.9.0, coverage 7.18.
+`bench/run.sh` reproduces every number.
+
+The suites are generated by `bench/generate.py`: a package of source modules plus test
+files with fixtures, parametrize, classes and a `conftest.py`, about 21 tests per file.
+**medium** has 200 files (4,178 tests), **large** has 1,000 files (20,843 tests).
+
+**Full run**
+
+| | medium | large |
+|---|---:|---:|
+| `pytest` | 4.09 s | 20.18 s |
+| `pytest -n auto` | 3.26 s (1.3×) | 12.58 s (1.6×) |
+| `pyox`, no duration cache | 0.86 s (4.8×) | 4.08 s (5.0×) |
+| `pyox` | 0.87 s (4.7×) | 3.94 s (5.1×) |
+
+**With coverage** (`--cov=app`, no report)
+
+| | medium | large |
+|---|---:|---:|
+| `pytest --cov` | 4.28 s | 19.52 s |
+| `pytest -n auto --cov` | 3.67 s (1.2×) | 13.18 s (1.5×) |
+| `pyox --cov` | 1.45 s (3.0×) | 4.58 s (4.3×) |
+
+**One source module changed** (large, git checkout)
+
+| | |
+|---|---:|
+| `pytest`, everything | 22.05 s |
+| `pyox`, everything | 4.52 s (4.9×) |
+| `pyox --affected` | 1.10 s (20×) |
+
+**Listing tests**
+
+| | medium | large |
+|---|---:|---:|
+| `pytest --collect-only` | 1.11 s | 5.09 s |
+| `pyox --collect-only` | 0.012 s (91×) | 0.039 s (130×) |
+
+Caveats, so you can judge the numbers:
+
+- The machine was not idle (load average around 11 on 18 cores), which slows every
+  command; the ratios are more reliable than the absolute times.
+- Generated tests are cheap. On a real suite, where single tests or session fixtures take
+  seconds, the speedup is smaller. Run `pyox verify` on yours for the real number.
+- `--collect-only` is not like for like: pyox reads files statically, pytest imports them.
+
+Real-project benchmarks are the next step.
 
 ## Development
 
 ```bash
-python -m venv .venv && .venv/bin/pip install pytest pytest-xdist
-cargo test                # unit tests + end-to-end tests against tests/fixtures/demo
+python -m venv .venv && .venv/bin/pip install pytest pytest-xdist coverage \
+    django pytest-django pytest-asyncio pytest-mock pytest-bdd
+cargo test                # unit tests + end-to-end tests against tests/fixtures
 cargo build --release
 bench/run.sh              # needs hyperfine
 ```
-
-## Benchmarks
-
-All numbers come from `bench/run.sh`: [hyperfine](https://github.com/sharkdp/hyperfine)
-with one warmup and five runs, on an Apple M5 Pro (18 cores), Python 3.15.2,
-pytest 9.2.0 and pytest-xdist 3.9.0. Raw results are in [`bench/results`](bench/results).
-
-The suites are generated by [`bench/generate.py`](bench/generate.py) to look like a
-typical application: a package of 40 modules that do some work at import time,
-test files importing three of them, function and class tests, parametrize, a
-session fixture with 50 ms of setup, and about 4% of tests waiting on I/O
-(`time.sleep` of 5–20 ms).
-
-**Full run**
-
-| Suite | pytest | pytest -n auto (xdist) | veloce, cold cache | veloce |
-|---|---:|---:|---:|---:|
-| medium: 4,178 tests, 200 files | 5.22 s ± 0.71 | 5.17 s ± 1.10 | 1.23 s ± 0.09 | **1.30 s ± 0.03** (4.0×) |
-| large: 20,843 tests, 1,000 files | 20.55 s ± 0.18 | 14.03 s ± 2.48 | 4.10 s ± 0.02 | **3.99 s ± 0.03** (5.2×) |
-
-**Collection** (`--collect-only`)
-
-| Suite | pytest | veloce |
-|---|---:|---:|
-| medium | 1.565 s ± 0.493 | **0.012 s** (131×) |
-| large | 5.160 s ± 0.065 | **0.040 s** (127×) |
-
-**After a one-line change** to one of the 40 source modules, large suite
-
-| | time | tests run |
-|---|---:|---:|
-| pytest | 20.80 s ± 0.41 | 20,843 |
-| veloce | 4.22 s ± 0.21 | 20,843 |
-| veloce `--affected` | **2.72 s ± 0.68** (7.7×) | 1,681 |
-
-**Why it is faster**
-
-- pytest runs everything in one process. veloce uses every core.
-- pytest-xdist starts one worker per core, and *every* worker imports and
-  collects the *whole* suite before running its share. On the medium suite
-  that overhead eats the entire gain. veloce collects once, statically, and
-  each worker only imports the files it runs.
-- Static collection never imports your code, which is why `--collect-only`
-  takes milliseconds.
-
-**Caveats**
-
-- These are generated suites, not your project. Suites dominated by a few slow
-  tests or heavy session fixtures gain less from parallelism. Run
-  `bench/run.sh`, or just time `veloce` against `pytest` on your own code.
-- The machine was not idle: a native build was running alongside (load average
-  16–33 on 18 cores). An earlier run under heavier load showed the same order
-  but smaller margins (3.1× on the large suite).
-- The collection comparison is not entirely like for like: pytest imports
-  every module and would report import errors there, veloce reports them when
-  the tests run.
-- The warm cache barely matters here because the generated files are similar
-  in cost. It is meant for suites whose files differ a lot in runtime, where
-  balancing by measured time should pay off more.
 
 ## License
 
